@@ -1,0 +1,9 @@
+name = "ada_chess"
+description = "chess engine"
+version = "0.1.0-dev"
+
+authors = ["david krentzlin"]
+maintainers = ["david krentzlin <example@example.com>"]
+licenses = "MIT OR Apache-2.0 WITH LLVM-exception"
+website = ""
+tags = ["2"]

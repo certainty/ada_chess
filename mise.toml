@@ -1,0 +1,10 @@
+[tasks.run]
+depends = "update"
+run = "alr run"
+
+[tasks.build]
+depends = "update"
+run = "alr build"
+
+[tasks.update]
+run = "alr update"

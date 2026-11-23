@@ -1,0 +1,10 @@
+* Getting started
+
+** The board representation
+
+#+BEGIN_QUOTE
+The very first step to writing a chess engine is to write a complete, bug free board representation that knows every rule of chess.
+While this can sometimes be a pain, especially implementing the more complicated rules such as castling and repetition draws,
+it is the backbone of the chess engine, and your engine will not get far without it.
+Debugging tests such as Perft can be useful in verifying correctness of move generation.
+#+END_QUOTE

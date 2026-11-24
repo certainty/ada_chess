@@ -7,6 +7,7 @@ package Board.TenByTwelve is
 
    --  Compute the index into the board given the File and Rank.
    function To_Index (File : File_Type; Rank : Rank_Type) return Square_Index;
+   function Start_Position return Repr;
    
    Empty     : constant Square;
    Off_Board : constant Square;
@@ -17,13 +18,15 @@ package Board.TenByTwelve is
       Has_Moved  : Boolean := False;
       Can_Castle : Boolean := False) return Square;
 
-   --  function Kind_Of (P : Square) return Piece_Type;
+    function Kind_Of (P : Square) return Piece_Type;
 
-   --  function Color_Of (P : Square) return Color_Type;
+    function Color_Of (P : Square) return Color_Type;
 
-   --  function Has_Moved (P : Square) return Boolean;
+    function Has_Moved (P : Square) return Boolean;
 
-   --  function Can_Castle (P : Sequare) return Boolean;
+    function Can_Castle (P : Square) return Boolean;
+
+   function Project(B : Repr) return View;
 
 private
    subtype Raw_Square is Interfaces.Unsigned_8;

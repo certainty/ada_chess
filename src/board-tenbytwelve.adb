@@ -38,4 +38,48 @@ package body Board.TenByTwelve is
            + 1);
    end To_Index;
 
+   function Kind_Of (P : Square) return Piece_Type
+   is (Piece_Type'Val (Integer (P and Piece_Mask)));
+
+   function Color_Of (P : Square) return Color_Type
+   is (if (P and Color_Mask) /= 0 then White else Black);
+
+   function Has_Moved (P : Square) return Boolean
+   is ((P and Moved_Mask) /= 0);
+
+   function Can_Castle (P : Square) return Boolean
+   is ((P and Castle_Mask) /= 0);
+
+   function Start_Position return Repr is
+      Result : Repr;
+   begin
+      --  Pawns
+      for file in File_Type loop
+         Result (To_Index (file, '2')) := Pack (Kind => Pawn, Color => White);
+         Result (To_Index (file, '7')) := Pack (Kind => Pawn, Color => Black);
+      end loop;
+
+      -- Pieces
+
+      return Result;
+   end Start_Position;
+
+   function Project (B : Repr) return View is
+      Squares : View_Squares;
+      S       : Square;
+      P       : Piece;
+      V : View;
+   begin
+      for file in File_Type loop
+         for rank in Rank_Type loop
+            S := B (To_Index (file, rank));
+            P.Kind := Kind_Of (S);
+            P.Color := Color_Of (S);
+            Squares (file, rank) := P;
+         end loop;
+      end loop;
+      V.Squares := Squares;
+      return V;
+   end Project;
+
 end Board.TenByTwelve;

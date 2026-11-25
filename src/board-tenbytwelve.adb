@@ -11,7 +11,7 @@ package body Board.TenByTwelve is
          return Empty;
       end if;
 
-      if Color = White then
+      if Color = Black then
          Result := Result or Color_Mask;
       end if;
 
@@ -42,7 +42,7 @@ package body Board.TenByTwelve is
    is (Piece_Type'Val (Integer (P and Piece_Mask)));
 
    function Color_Of (P : Square) return Color_Type
-   is (if (P and Color_Mask) /= 0 then White else Black);
+   is (if (P and Color_Mask) /= 0 then Black else White);
 
    function Has_Moved (P : Square) return Boolean
    is ((P and Moved_Mask) /= 0);
@@ -60,6 +60,23 @@ package body Board.TenByTwelve is
       end loop;
 
       -- Pieces
+      Result (To_Index ('a', '1')) := Pack(Kind => Rook, Color => White);
+      Result (To_Index ('b', '1')) := Pack(Kind => Knight, Color => White);
+      Result (To_Index ('c', '1')) := Pack(Kind => Bishop, Color => White);
+      Result (To_Index ('d', '1')) := Pack(Kind => Queen, Color => White);
+      Result (To_Index ('e', '1')) := Pack(Kind => King, Color => White);
+      Result (To_Index ('f', '1')) := Pack(Kind => Bishop, Color => White);
+      Result (To_Index ('g', '1')) := Pack(Kind => Knight, Color => White);
+      Result (To_Index ('h', '1')) := Pack(Kind => Rook, Color => White);
+
+      Result (To_Index ('a', '8')) := Pack(Kind => Rook, Color => Black);
+      Result (To_Index ('b', '8')) := Pack(Kind => Knight, Color => Black);
+      Result (To_Index ('c', '8')) := Pack(Kind => Bishop, Color => Black);
+      Result (To_Index ('d', '8')) := Pack(Kind => Queen, Color => Black);
+      Result (To_Index ('e', '8')) := Pack(Kind => King, Color => Black);
+      Result (To_Index ('f', '8')) := Pack(Kind => Bishop, Color => Black);
+      Result (To_Index ('g', '8')) := Pack(Kind => Knight, Color => Black);
+      Result (To_Index ('h', '8')) := Pack(Kind => Rook, Color => Black);
 
       return Result;
    end Start_Position;

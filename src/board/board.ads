@@ -17,6 +17,4 @@ package Board is
    type View is record
       Squares : View_Squares;
    end record;
-
-   procedure Print(V: View);
 end Board;

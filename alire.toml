@@ -8,3 +8,8 @@ licenses = "MIT OR Apache-2.0 WITH LLVM-exception"
 website = ""
 tags = ["2"]
 
+[[depends-on]]
+raylib = "^1.0.1"
+
+[[pins]]
+raylib = { url='https://github.com/Fabien-Chouteau/raylib-ada.git' }

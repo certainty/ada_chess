@@ -2,10 +2,8 @@ with Board.TenByTwelve;
 with UI.Gui;
 
 procedure Ada_Chess is
-   B : Board.TenByTwelve.Repr := Board.TenByTwelve.Start_Position;
-   S: UI.Gui.State;
+   S: UI.Gui.State_Type;
 begin
-   S := UI.Gui.MakeState(B);
-   UI.Gui.Initialize(S);
-   UI.Gui.Cycle(S);
+   S := UI.Gui.Init_State;
+   UI.Gui.Run_Game_Loop (S);
 end Ada_Chess;

@@ -9,7 +9,25 @@ run = "alr build"
 [tasks.update]
 run = "alr update"
 
+[tasks.ada-format]
+description = "Format Ada sources with GNATformat"
+run = "gnatformat -P ada_chess.gpr"
+
+[tasks.ada-format-check]
+description = "Check Ada formatting without modifying files"
+run = "gnatformat --check -P ada_chess.gpr"
+
+[tasks.ada-lint]
+description = "Run GNATcheck on the Ada project"
+run = "gnatcheck -P ada_chess.gpr"
+
+[tasks.ada-fix]
+description = "Format Ada sources"
+depends = ["ada-format"]
+run = "echo 'Ada formatting complete'"
+
 [env]
+_.path = ["~/.alire/bin"]
 C_INCLUDE_PATH = "{{ env.HOME }}/local/raylib-6.0_linux_amd64/include/:{{ env.C_INCLUDE_PATH }}"
 LIBRARY_PATH = "{{ env.HOME }}/.local/raylib-6.0_linux_amd64/lib/:{{ env.LIBRARY_PATH }}"
 LD_LIBRARY_PATH = "{{ env.HOME }}/.local/raylib-6._linux_amd64/lib/:{{ env.LIBRARY_PATH }}"

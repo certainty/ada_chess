@@ -10,9 +10,11 @@ package UI.Gui is
    type State_Type is private;
 
    function Init_State return State_Type;
-   procedure Run_Game_Loop (S: in out State_Type);
+   procedure Run_Game_Loop (S : in out State_Type);
 
 private
+   type Board_Orientation is (White_Bottom, Black_Bottom);
+
    subtype Scale_Type is Float range 0.0 .. 1.0;
 
    type Piece_Sprite is record
@@ -29,6 +31,7 @@ private
 
    type State_Type is record
       Is_Initialized           : Boolean := False;
+      Orientation              : Board_Orientation := White_Bottom;
       Square_Size              : Positive := 60;
       Border_Size              : Positive := 30;
       Dimensions               : Positive := 60 * 8 + 2 * 30;
@@ -38,5 +41,16 @@ private
    end record;
 
    procedure Init_Sprites (State : in out State_Type);
-   procedure Init_Piece_Sprites (S: in out State_Type);
+   procedure Init_Piece_Sprites (S : in out State_Type);
+   
+   function Square_Rect
+     (State : State_Type; Square : Chess.Square_Type) return Raylib.Rectangle;
+   
+   function Border_Rank_Rect(State : State_Type; Rank: Chess.Rank_Type) return Raylib.Rectangle;
+   function Border_File_Rect(State : State_Type; File: Chess.File_Type) return Raylib.Rectangle;
+
+   -- Computes the position inside the rectangle to center an object with Width and Height
+   function Rect_Center_Position (Rect : Raylib.Rectangle; Width, Height : C_float) return Raylib.Vector2;
+
+   procedure Draw_Borders (S : State_Type);
 end UI.Gui;

@@ -9,22 +9,109 @@ package body UI.Gui is
       return S;
    end Init_State;
 
-   procedure Run_Game_Loop (S: in out State_Type) is
+   procedure Run_Game_Loop (S : in out State_Type) is
    begin
-      InitWindow(int(S.Dimensions), int(S.Dimensions), "chess");
+      InitWindow (int (S.Dimensions), int (S.Dimensions), "chess");
       Init_Piece_Sprites (S);
-     
+
       SetTargetFPS (60);
       loop
          exit when WindowShouldClose;
-
          BeginDrawing;
+
          ClearBackground (Raylib.LIGHTGRAY);
+         Draw_Borders (S);
+
          EndDrawing;
       end loop;
       CloseWindow;
-         
+
    end Run_Game_Loop;
+
+   procedure Draw_Borders (S : State_Type) is
+      Rect : Rectangle;
+      Center : Vector2;
+      Font_Size : constant C_Float := 20.0;
+   begin 
+      for Rank in Chess.Rank_Type loop
+         Rect := Border_Rank_Rect(S, Rank);
+         Center := Rect_Center_Position(Rect, Font_Size, Font_Size);
+         DrawText (Rank'Image, int(Center.x), int(Center.y), int(Font_Size), Black);
+      end loop;
+
+      for File in Chess.File_Type loop
+         Rect := Border_File_Rect(S, File);
+         Center := Rect_Center_Position(Rect, Font_Size, Font_Size);
+         DrawText (File'Image, int(Center.x), int(Center.y), int(Font_Size), Black);
+      end loop;
+   end Draw_Borders;
+
+   function Square_Rect
+     (State : State_Type; Square : Chess.Square_Type) return Rectangle
+   is
+      Col  : Integer := Chess.File_Type'Pos (Square.File);
+      Row  : Integer := 7 - Chess.Rank_Type'Pos (Square.Rank);
+      Size : constant C_float := C_float (State.Square_Size);
+   begin
+      if State.Orientation = Black_Bottom then
+         Col := 7 - Col;
+         Row := 7 - Row;
+      end if;
+
+      return
+        (x      => C_float (State.Border_Size) + C_float (Col) * Size,
+         y      => C_float (State.Border_Size) + C_float (Row) * Size,
+         width  => Size,
+         height => Size);
+   end Square_Rect;
+
+   function Border_Rank_Rect
+     (State : State_Type; Rank : Chess.Rank_Type) return Raylib.Rectangle
+   is
+      Row : Integer;
+   begin
+      case State.Orientation is
+         when White_Bottom =>
+            Row := 7 - Chess.Rank_Type'Pos (Rank);
+
+         when Black_Bottom =>
+            Row := Chess.Rank_Type'Pos (Rank);
+      end case;
+
+      return
+        (x      => 0.0,
+         y      => C_float (Row) * C_float(State.Square_Size),
+         width  => C_float(State.Border_Size),
+         height => C_float(State.Square_Size));
+   end Border_Rank_Rect;
+
+   function Border_File_Rect
+     (State : State_Type; File : Chess.File_Type) return Raylib.Rectangle
+   is
+      Col : Integer;
+   begin
+      case State.Orientation is
+         when White_Bottom =>
+            Col := Chess.File_Type'Pos (File);
+
+         when Black_Bottom =>
+            Col := 7 - Chess.File_Type'Pos (File);
+      end case;
+
+      return
+        (x      => C_float (Col) * C_float(State.Square_Size) + C_Float(State.Border_Size),
+         y      => C_float(State.Dimensions - State.Border_Size), 
+         width  => C_float(State.Square_Size),
+         height => C_float(State.Border_Size));
+   end Border_File_Rect;
+
+   function Rect_Center_Position
+     (Rect : Rectangle; Width, Height : C_float) return Vector2 is
+   begin
+      return
+        (x => Rect.x + (Rect.width - Width) / 2.0,
+         y => Rect.y + (Rect.height - Height) / 2.0);
+   end Rect_Center_Position;
 
    -- we have to separate this because sprites can only be loaded once the raylib window has been initialized
    -- which gives access to the GPU
@@ -39,8 +126,8 @@ package body UI.Gui is
       function Sprite_Rect (col, row : Integer) return Raylib.Rectangle is
       begin
          return
-           (x      => C_float (col) * C_float(S.Pieces_Sprite_Dimensions),
-            y      => C_float (row) * C_float(S.Pieces_Sprite_Dimensions),
+           (x      => C_float (col) * C_float (S.Pieces_Sprite_Dimensions),
+            y      => C_float (row) * C_float (S.Pieces_Sprite_Dimensions),
             width  => C_float (S.Pieces_Sprite_Dimensions),
             height => C_float (S.Pieces_Sprite_Dimensions));
       end Sprite_Rect;

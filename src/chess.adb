@@ -15,16 +15,6 @@ package body Chess is
       return (File => File, Rank => Rank);
    end To_Square;
 
-   function Get_File (Square : Square_Type) return File_Type is
-   begin
-      return Square.File;
-   end Get_File;
-
-   function Get_Rank (Square : Square_Type) return Rank_Type is
-   begin
-      return Square.Rank;
-   end Get_Rank;
-
    function Equal_Pieces (Lhs : Piece_Type; Rhs : Piece_Type) return Boolean is
    begin
       return Lhs.Color = Rhs.Color and Lhs.Kind = Rhs.Kind;
@@ -37,7 +27,16 @@ package body Chess is
       return
         Ada.Containers.Hash_Type
           (Color_Type'Pos (Piece.Color)
-           * Kinds_Count
+             * Kinds_Count
            + Kind_Type'Pos (Piece.Kind));
    end Hash_Piece;
+
+   function Flip_Color (C: Color_Type) return Color_Type is
+   begin
+      if C = White then
+         return Black;
+      else
+         return White;
+      end if;
+   end Flip_Color;
 end Chess;

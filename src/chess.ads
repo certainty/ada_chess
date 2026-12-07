@@ -13,7 +13,11 @@ package Chess is
       Kind  : Kind_Type;
    end record;
 
-   type Square_Type is private;
+   type Square_Type is record
+      File : File_Type;
+      Rank : Rank_Type;
+   end record;
+
    type Position_Type is private;
 
    type Square_Ref is record
@@ -28,14 +32,12 @@ package Chess is
 
    function To_Square (File : File_Type; Rank : Rank_Type) return Square_Type;
 
-   function Get_File (Square : Square_Type) return File_Type;
-   function Get_Rank (Square : Square_Type) return Rank_Type;
-
    function BLK (Kind : Kind_Type) return Piece_Type;
    function WHT (Kind : Kind_Type) return Piece_Type;
 
    function Hash_Piece (Piece: Piece_Type) return Ada.Containers.Hash_Type;
    function Equal_Pieces (Lhs: Piece_Type; Rhs: Piece_Type) return Boolean;
+   function Flip_Color (C: Color_Type) return Color_Type;
 
    -- function Start_Position return Position_Type;
    -- function Is_Empty (Position: Position_Type; S: Square_Type) return Boolean;
@@ -46,10 +48,6 @@ package Chess is
 
 private
 
-   type Square_Type is record
-      File : File_Type;
-      Rank : Rank_Type;
-   end record;
 
    type Square_Index is new Integer range 0 .. 63;
 

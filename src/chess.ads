@@ -36,6 +36,7 @@ package Chess is
    function To_Square (File : File_Type; Rank : Rank_Type) return Square_Type;
    function Square_Color (Square: Square_Type) return Color_Type;
 
+   -- FIXME: change to LHT, DRK
    function BLK (Kind : Kind_Type) return Piece_Type;
    function WHT (Kind : Kind_Type) return Piece_Type;
 
@@ -46,11 +47,10 @@ package Chess is
    function File_Index(File : File_Type) return Board_Index;
    function Rank_Index(Rank : Rank_Type) return Board_Index;
 
-   -- function Start_Position return Position_Type;
+   function Start_Position return Position_Type;
    function Is_Empty (Position: Position_Type; Square: Square_Type) return Boolean;
    function Is_Occupied (Position: Position_Type; Square: Square_Type) return Boolean;
    function Get_Square_Ref (Position: Position_Type; Square: Square_Type) return Square_Ref;
-
    procedure Set_Piece (Position: in out Position_Type; Square: Square_Type; Piece: Piece_Type);
    procedure Clear (Position: in out Position_Type; Square: Square_Type);
 
@@ -61,9 +61,7 @@ private
    type Board_Type is array (Square_Index) of Square_Ref;
    
    function Square_To_Square_Index(S: Square_Type) return Square_Index;
-
-   -- function Square_To_Index (Square: Square_Type) return Square_Index;
-
+   
    type Position_Type is record
       Board        : Board_Type;
       Side_To_Move : Player_Type;

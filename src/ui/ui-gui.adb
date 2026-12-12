@@ -63,11 +63,14 @@ package body UI.Gui is
    procedure Draw_Squares (S : State_Type) is
       Rect   : Rectangle;
       Square : Chess.Square_Type;
+      Ref    : Chess.Square_Ref;
    begin
       for Rank in Chess.Rank_Type loop
          for File in Chess.File_Type loop
             Square := (File, Rank);
             Rect := Square_Rect (S, Square);
+            Ref := Chess.Get_Square_Ref (S.Position, Square);
+
             case Chess.Square_Color (Square) is
                when Chess.Dark  =>
                   DrawRectangleRec (Rect, S.Theme.Dark_Color);
@@ -75,9 +78,39 @@ package body UI.Gui is
                when Chess.Light =>
                   DrawRectangleRec (Rect, S.Theme.Light_Color);
             end case;
+
+            if Ref.Is_Occupied then
+               Draw_Piece (S, Rect, Ref.Piece);
+            end if;
          end loop;
       end loop;
    end Draw_Squares;
+
+   procedure Draw_Piece
+     (S : State_Type; Rectangle : Raylib.Rectangle; Piece : Chess.Piece_Type)
+   is
+      Sprite : constant Piece_Sprite :=
+        Piece_Sprite_Maps.Element (S.Pieces_Sprites, Piece);
+      Unit   : constant C_Float := C_Float (S.Pieces_Sprite_Dimensions);
+      Factor : constant Natural :=
+        Natural'Max (1, Natural (C_Float'Floor (Rectangle.width / Unit)));
+      Size   : constant C_Float := C_Float (Factor) * Unit;
+      Center : constant Vector2 := Rect_Center_Position (Rectangle, Size, Size);
+      -- snap to whole pixels so the quad never straddles a pixel boundary
+      Corner : constant Vector2 :=
+        (x => C_Float'Floor (Center.x), y => C_Float'Floor (Center.y));
+   begin
+      DrawTexturePro
+        (S.Pieces_Texture,
+         Sprite.Source,
+         (x      => Corner.x,
+          y      => Corner.y,
+          width  => Size,
+          height => Size),
+         (x => 0.0, y => 0.0),
+         0.0,
+         White);
+   end Draw_Piece;
 
    function Square_Rect
      (State : State_Type; Square : Chess.Square_Type) return Rectangle
@@ -105,10 +138,10 @@ package body UI.Gui is
    begin
       case State.Orientation is
          when White_Bottom =>
-            Row := 7 - Integer(Chess.Rank_Index (Rank));
+            Row := 7 - Integer (Chess.Rank_Index (Rank));
 
          when Black_Bottom =>
-            Row := Integer(Chess.Rank_Index (Rank));
+            Row := Integer (Chess.Rank_Index (Rank));
       end case;
 
       return
@@ -127,10 +160,10 @@ package body UI.Gui is
    begin
       case State.Orientation is
          when White_Bottom =>
-            Col := Integer(Chess.File_Index (File));
+            Col := Integer (Chess.File_Index (File));
 
          when Black_Bottom =>
-            Col := 7 - Integer(Chess.File_Index (File));
+            Col := 7 - Integer (Chess.File_Index (File));
       end case;
 
       return
@@ -159,7 +192,7 @@ package body UI.Gui is
    end Init_Sprites;
 
    procedure Init_Piece_Sprites (S : in out State_Type) is
-      Sprite_Scale : constant Scale_Type := 0.99;
+      Sprite_Scale : constant Scale_Type := 0.97;
 
       function Sprite_Rect (col, row : Integer) return Raylib.Rectangle is
       begin
@@ -170,9 +203,8 @@ package body UI.Gui is
             height => C_float (S.Pieces_Sprite_Dimensions));
       end Sprite_Rect;
    begin
-      -- TODO: check that the Sate is initialized before going on here.
-      -- Initialized means that raylib has run initWindow
       S.Pieces_Texture := Raylib.LoadTexture ("assets/pieces-sprite.png");
+      SetTextureFilter (S.Pieces_Texture, TEXTURE_FILTER_POINT);
 
       Piece_Sprite_Maps.Clear (S.Pieces_Sprites);
       for p in Chess.Kind_Type loop
@@ -191,58 +223,3 @@ package body UI.Gui is
 
    end Init_Piece_Sprites;
 end UI.Gui;
-
--- package body UI.Gui is
---    CELL_SIZE : constant := 20;
-
---    function MakeState (B : Board.TenByTwelve.Repr) return State is
---    begin
---       return (B => B, Board_Size => 80, Is_Deinitialized => False);
---    end MakeState;
-
---    procedure Initialize (S : in out State) is
---    begin
---       InitWindow
---         (int (S.Board_Size * CELL_SIZE),
---          int (S.Board_Size * CELL_SIZE),
---          "Ada Chess");
---    end Initialize;
-
---    procedure Deinitialize (S : in out State) is
---    begin
---       if not S.Is_Deinitialized then
---          CloseWindow;
---       end if;
---       S.Is_Deinitialized := True;
---    end Deinitialize;
-
---    procedure Cycle (S : in out State) is
---    begin
---       while not WindowShouldClose loop
---          Handle_Input (S);
---          Update (S);
---          Draw (S);
---       end loop;
---    end Cycle;
-
---    procedure Handle_Input (S : in out State) is
---    begin
---       null;
---    end Handle_Input;
-
---    procedure Update (S : in out State) is
---    begin
---       null;
---    end Update;
-
---    procedure Draw (S : State) is
---    begin
---       BeginDrawing;
---       ClearBackground (Raylib.WHITE);
---       -- Let's draw the board
-
---       EndDrawing;
---       -- TODO: find out how to simulate running EndDrawing in some kind
---       -- of finally block
---    end Draw;
--- end UI.Gui;

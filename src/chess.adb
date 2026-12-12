@@ -92,15 +92,53 @@ package body Chess is
    end Is_Occupied;
 
    -- Sets a piece at given position. It does not check if the square is already occupied
-   procedure Set_Piece (Position: in out Position_Type; Square: Square_Type; Piece: Piece_Type) is
+   procedure Set_Piece
+     (Position : in out Position_Type;
+      Square   : Square_Type;
+      Piece    : Piece_Type)
+   is
       Idx : Square_Index := Square_To_Square_Index (Square);
    begin
       Position.Board (Idx) := (Is_Occupied => True, Piece => Piece);
    end Set_Piece;
 
-   procedure Clear (Position: in out Position_Type; Square: Square_Type) is
+   procedure Clear (Position : in out Position_Type; Square : Square_Type) is
       Idx : Square_Index := Square_To_Square_Index (Square);
    begin
       Position.Board (Idx) := (Is_Occupied => False);
    end Clear;
+
+   function Start_Position return Position_Type is
+      Position : Position_Type;
+   begin
+      Position.Side_To_Move := Player_A;
+      
+      -- let's set the pawns first
+      for File in File_Type loop
+         Set_Piece (Position, To_Square (File, 2), WHT (Pawn));
+         Set_Piece (Position, To_Square (File, 7), BLK (Pawn));
+      end loop;
+
+      Set_Piece(Position, To_Square(A,1), WHT(Rook));
+      Set_Piece(Position, To_Square(H,1), WHT(Rook));
+      Set_Piece(Position, To_Square(A,8), BLK(Rook));
+      Set_Piece(Position, To_Square(H,8), BLK(Rook));
+
+      Set_Piece(Position, To_Square(B,1), WHT(Knight));
+      Set_Piece(Position, To_Square(G,1), WHT(Knight));
+      Set_Piece(Position, To_Square(B,8), BLK(Knight));
+      Set_Piece(Position, To_Square(G,8), BLK(Knight));
+      
+      Set_Piece(Position, To_Square(C,1), WHT(Bishop));
+      Set_Piece(Position, To_Square(F,1), WHT(Bishop));
+      Set_Piece(Position, To_Square(C,8), BLK(Bishop));
+      Set_Piece(Position, To_Square(F,8), BLK(Bishop));
+
+      Set_Piece(Position, To_Square(D,1), WHT(Queen));
+      Set_Piece(Position, To_Square(E,1), WHT(King));
+      Set_Piece(Position, To_Square(D,8), BLK(Queen));
+      Set_Piece(Position, To_Square(E,8), BLK(King));
+
+      return Position;
+   end Start_Position;
 end Chess;

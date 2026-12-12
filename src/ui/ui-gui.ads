@@ -10,7 +10,7 @@ package UI.Gui is
    type State_Type is private;
 
    type Board_Theme is record
-      Dark_Color : Raylib.Color;
+      Dark_Color  : Raylib.Color;
       Light_Color : Raylib.Color;
    end record;
 
@@ -43,11 +43,12 @@ private
       Orientation              : Board_Orientation := White_Bottom;
       Square_Size              : Positive := 60;
       Border_Size              : Positive := 30;
-      Dimensions               : Positive := 60 * 8 + 2 * 30;
+      Board_Dimensions         : Positive := 60 * 8 + 2 * 30;
       Theme                    : Board_Theme := Default_Theme;
       Pieces_Sprite_Dimensions : Positive := 45;
       Pieces_Sprites           : Piece_Sprite_Maps.Map;
       Pieces_Texture           : Raylib.Texture;
+      Panel_Width              : Positive := 255;
    end record;
 
    procedure Init_Sprites (State : in out State_Type);

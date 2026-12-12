@@ -11,7 +11,10 @@ package body UI.Gui is
 
    procedure Run_Game_Loop (S : in out State_Type) is
    begin
-      InitWindow (int (S.Dimensions), int (S.Dimensions), "chess");
+      InitWindow
+        (int (S.Board_Dimensions) + int (S.Panel_Width),
+         int (S.Board_Dimensions),
+         "chess");
       Init_Piece_Sprites (S);
 
       SetTargetFPS (60);
@@ -58,7 +61,7 @@ package body UI.Gui is
    end Draw_Borders;
 
    procedure Draw_Squares (S : State_Type) is
-      Rect : Rectangle;
+      Rect   : Rectangle;
       Square : Chess.Square_Type;
    begin
       for Rank in Chess.Rank_Type loop
@@ -66,9 +69,12 @@ package body UI.Gui is
             Square := (File, Rank);
             Rect := Square_Rect (S, Square);
             case Chess.Square_Color (Square) is
-               when Chess.Dark => DrawRectangleRec (Rect, S.Theme.Dark_Color);
-               when Chess.Light =>DrawRectangleRec (Rect, S.Theme.Light_Color);
-            end case;                   
+               when Chess.Dark  =>
+                  DrawRectangleRec (Rect, S.Theme.Dark_Color);
+
+               when Chess.Light =>
+                  DrawRectangleRec (Rect, S.Theme.Light_Color);
+            end case;
          end loop;
       end loop;
    end Draw_Squares;
@@ -99,10 +105,10 @@ package body UI.Gui is
    begin
       case State.Orientation is
          when White_Bottom =>
-            Row := 8 - Chess.Rank_Type'Pos (Rank);
+            Row := 7 - Integer(Chess.Rank_Index (Rank));
 
          when Black_Bottom =>
-            Row := Chess.Rank_Type'Pos (Rank) - 1;
+            Row := Integer(Chess.Rank_Index (Rank));
       end case;
 
       return
@@ -121,10 +127,10 @@ package body UI.Gui is
    begin
       case State.Orientation is
          when White_Bottom =>
-            Col := Chess.File_Type'Pos (File);
+            Col := Integer(Chess.File_Index (File));
 
          when Black_Bottom =>
-            Col := 7 - Chess.File_Type'Pos (File);
+            Col := 7 - Integer(Chess.File_Index (File));
       end case;
 
       return
@@ -132,7 +138,7 @@ package body UI.Gui is
            C_float (Col)
            * C_float (State.Square_Size)
            + C_Float (State.Border_Size),
-         y      => C_float (State.Dimensions - State.Border_Size),
+         y      => C_float (State.Board_Dimensions - State.Border_Size),
          width  => C_float (State.Square_Size),
          height => C_float (State.Border_Size));
    end Border_File_Rect;

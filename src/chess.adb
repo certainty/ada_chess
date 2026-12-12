@@ -15,9 +15,10 @@ package body Chess is
       return (File => File, Rank => Rank);
    end To_Square;
 
-   function Square_Color (Square: Square_Type) return Color_Type is
+   function Square_Color (Square : Square_Type) return Color_Type is
    begin
-      if (File_Type'Pos(Square.File) + Integer(Square.Rank) - 1) mod 2 = 0 then
+      if (File_Type'Pos (Square.File) + Integer (Square.Rank) - 1) mod 2 = 0
+      then
          return Dark;
       else
          return Light;
@@ -36,11 +37,11 @@ package body Chess is
       return
         Ada.Containers.Hash_Type
           (Color_Type'Pos (Piece.Color)
-             * Kinds_Count
+           * Kinds_Count
            + Kind_Type'Pos (Piece.Kind));
    end Hash_Piece;
 
-   function Flip_Color (C: Color_Type) return Color_Type is
+   function Flip_Color (C : Color_Type) return Color_Type is
    begin
       if C = Light then
          return Dark;
@@ -48,4 +49,58 @@ package body Chess is
          return Light;
       end if;
    end Flip_Color;
+
+   function File_Index (File : File_Type) return Board_Index is
+   begin
+      return File_Type'Pos (File);
+   end File_Index;
+
+   function Rank_Index (Rank : Rank_Type) return Board_Index is
+   begin
+      return Rank_Type'Pos (Rank) - 1;
+   end Rank_Index;
+
+   function Square_To_Square_Index (S : Square_Type) return Square_Index is
+   begin
+      return
+        Square_Index
+          (Integer (Rank_Index (S.Rank)) * 8 + Integer (File_Index (S.File)));
+   end Square_To_Square_Index;
+
+   function Get_Square_Ref
+     (Position : Position_Type; Square : Square_Type) return Square_Ref
+   is
+      Idx : Square_Index := Square_To_Square_Index (Square);
+   begin
+      return Position.Board (Idx);
+   end Get_Square_Ref;
+
+   function Is_Empty
+     (Position : Position_Type; Square : Square_Type) return Boolean
+   is
+      Ref : Square_Ref := Get_Square_Ref (Position, Square);
+   begin
+      return not Ref.Is_Occupied;
+   end Is_Empty;
+
+   function Is_Occupied
+     (Position : Position_Type; Square : Square_Type) return Boolean
+   is
+      Ref : Square_Ref := Get_Square_Ref (Position, Square);
+   begin
+      return Ref.Is_Occupied;
+   end Is_Occupied;
+
+   -- Sets a piece at given position. It does not check if the square is already occupied
+   procedure Set_Piece (Position: in out Position_Type; Square: Square_Type; Piece: Piece_Type) is
+      Idx : Square_Index := Square_To_Square_Index (Square);
+   begin
+      Position.Board (Idx) := (Is_Occupied => True, Piece => Piece);
+   end Set_Piece;
+
+   procedure Clear (Position: in out Position_Type; Square: Square_Type) is
+      Idx : Square_Index := Square_To_Square_Index (Square);
+   begin
+      Position.Board (Idx) := (Is_Occupied => False);
+   end Clear;
 end Chess;

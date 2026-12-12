@@ -1,4 +1,3 @@
-with Board.TenByTwelve;
 with UI.Gui;
 
 procedure Ada_Chess is

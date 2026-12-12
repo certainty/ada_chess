@@ -50,7 +50,7 @@ package body UI.Gui is
      (State : State_Type; Square : Chess.Square_Type) return Rectangle
    is
       Col  : Integer := Chess.File_Type'Pos (Square.File);
-      Row  : Integer := 7 - Chess.Rank_Type'Pos (Square.Rank);
+      Row  : Integer := 8 - Integer (Square.Rank);
       Size : constant C_float := C_float (State.Square_Size);
    begin
       if State.Orientation = Black_Bottom then
@@ -72,15 +72,15 @@ package body UI.Gui is
    begin
       case State.Orientation is
          when White_Bottom =>
-            Row := 7 - Chess.Rank_Type'Pos (Rank);
+            Row := 8 - Chess.Rank_Type'Pos(Rank);
 
          when Black_Bottom =>
-            Row := Chess.Rank_Type'Pos (Rank);
+            Row := Chess.Rank_Type'Pos(Rank) - 1;
       end case;
 
       return
         (x      => 0.0,
-         y      => C_float (Row) * C_float(State.Square_Size),
+         y      => C_float (State.Border_Size) + C_float (Row) * C_float(State.Square_Size),
          width  => C_float(State.Border_Size),
          height => C_float(State.Square_Size));
    end Border_Rank_Rect;

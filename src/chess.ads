@@ -5,7 +5,7 @@ package Chess is
 
    type File_Type is (A, B, C, D, E, F, G, H);
    type Rank_Type is new Positive range 1 .. 8;
-   type Color_Type is (White, Black);
+   type Color_Type is (Light, Dark);
    type Kind_Type is (King, Queen, Bishop, Knight, Rook, Pawn);
 
    type Piece_Type is record
@@ -31,6 +31,7 @@ package Chess is
    end record;
 
    function To_Square (File : File_Type; Rank : Rank_Type) return Square_Type;
+   function Square_Color (Square: Square_Type) return Color_Type;
 
    function BLK (Kind : Kind_Type) return Piece_Type;
    function WHT (Kind : Kind_Type) return Piece_Type;

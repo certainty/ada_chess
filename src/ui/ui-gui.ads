@@ -9,6 +9,15 @@ with Chess;
 package UI.Gui is
    type State_Type is private;
 
+   type Board_Theme is record
+      Dark_Color : Raylib.Color;
+      Light_Color : Raylib.Color;
+   end record;
+
+   Default_Theme : constant Board_Theme :=
+     (Dark_Color  => (r => 110, g => 127, b => 92, a => 255),
+      Light_Color => (r => 228, g => 223, b => 170, a => 255));
+
    function Init_State return State_Type;
    procedure Run_Game_Loop (S : in out State_Type);
 
@@ -35,6 +44,7 @@ private
       Square_Size              : Positive := 60;
       Border_Size              : Positive := 30;
       Dimensions               : Positive := 60 * 8 + 2 * 30;
+      Theme                    : Board_Theme := Default_Theme;
       Pieces_Sprite_Dimensions : Positive := 45;
       Pieces_Sprites           : Piece_Sprite_Maps.Map;
       Pieces_Texture           : Raylib.Texture;
@@ -42,15 +52,19 @@ private
 
    procedure Init_Sprites (State : in out State_Type);
    procedure Init_Piece_Sprites (S : in out State_Type);
-   
+
    function Square_Rect
      (State : State_Type; Square : Chess.Square_Type) return Raylib.Rectangle;
-   
-   function Border_Rank_Rect(State : State_Type; Rank: Chess.Rank_Type) return Raylib.Rectangle;
-   function Border_File_Rect(State : State_Type; File: Chess.File_Type) return Raylib.Rectangle;
+
+   function Border_Rank_Rect
+     (State : State_Type; Rank : Chess.Rank_Type) return Raylib.Rectangle;
+   function Border_File_Rect
+     (State : State_Type; File : Chess.File_Type) return Raylib.Rectangle;
 
    -- Computes the position inside the rectangle to center an object with Width and Height
-   function Rect_Center_Position (Rect : Raylib.Rectangle; Width, Height : C_float) return Raylib.Vector2;
+   function Rect_Center_Position
+     (Rect : Raylib.Rectangle; Width, Height : C_float) return Raylib.Vector2;
 
    procedure Draw_Borders (S : State_Type);
+   procedure Draw_Squares (S : State_Type);
 end UI.Gui;

@@ -1,12 +1,12 @@
 package body Chess is
    function WHT (Kind : Kind_Type) return Piece_Type is
    begin
-      return (Color => White, Kind => kind);
+      return (Color => Light, Kind => kind);
    end WHT;
 
    function BLK (Kind : Kind_Type) return Piece_Type is
    begin
-      return (Color => Black, Kind => kind);
+      return (Color => Dark, Kind => kind);
    end BLK;
 
    function To_Square (File : File_Type; Rank : Rank_Type) return Square_Type
@@ -14,6 +14,15 @@ package body Chess is
    begin
       return (File => File, Rank => Rank);
    end To_Square;
+
+   function Square_Color (Square: Square_Type) return Color_Type is
+   begin
+      if (File_Type'Pos(Square.File) + Integer(Square.Rank) - 1) mod 2 = 0 then
+         return Dark;
+      else
+         return Light;
+      end if;
+   end Square_Color;
 
    function Equal_Pieces (Lhs : Piece_Type; Rhs : Piece_Type) return Boolean is
    begin
@@ -33,10 +42,10 @@ package body Chess is
 
    function Flip_Color (C: Color_Type) return Color_Type is
    begin
-      if C = White then
-         return Black;
+      if C = Light then
+         return Dark;
       else
-         return White;
+         return Light;
       end if;
    end Flip_Color;
 end Chess;

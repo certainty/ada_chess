@@ -21,6 +21,7 @@ package body UI.Gui is
 
          ClearBackground (Raylib.LIGHTGRAY);
          Draw_Borders (S);
+         Draw_Squares (S);
 
          EndDrawing;
       end loop;
@@ -29,22 +30,48 @@ package body UI.Gui is
    end Run_Game_Loop;
 
    procedure Draw_Borders (S : State_Type) is
-      Rect : Rectangle;
-      Center : Vector2;
+      Rect      : Rectangle;
+      Center    : Vector2;
       Font_Size : constant C_Float := 20.0;
-   begin 
+   begin
       for Rank in Chess.Rank_Type loop
-         Rect := Border_Rank_Rect(S, Rank);
-         Center := Rect_Center_Position(Rect, Font_Size, Font_Size);
-         DrawText (Rank'Image, int(Center.x), int(Center.y), int(Font_Size), Black);
+         Rect := Border_Rank_Rect (S, Rank);
+         Center := Rect_Center_Position (Rect, Font_Size, Font_Size);
+         DrawText
+           (Rank'Image,
+            int (Center.x),
+            int (Center.y),
+            int (Font_Size),
+            Black);
       end loop;
 
       for File in Chess.File_Type loop
-         Rect := Border_File_Rect(S, File);
-         Center := Rect_Center_Position(Rect, Font_Size, Font_Size);
-         DrawText (File'Image, int(Center.x), int(Center.y), int(Font_Size), Black);
+         Rect := Border_File_Rect (S, File);
+         Center := Rect_Center_Position (Rect, Font_Size, Font_Size);
+         DrawText
+           (File'Image,
+            int (Center.x),
+            int (Center.y),
+            int (Font_Size),
+            Black);
       end loop;
    end Draw_Borders;
+
+   procedure Draw_Squares (S : State_Type) is
+      Rect : Rectangle;
+      Square : Chess.Square_Type;
+   begin
+      for Rank in Chess.Rank_Type loop
+         for File in Chess.File_Type loop
+            Square := (File, Rank);
+            Rect := Square_Rect (S, Square);
+            case Chess.Square_Color (Square) is
+               when Chess.Dark => DrawRectangleRec (Rect, S.Theme.Dark_Color);
+               when Chess.Light =>DrawRectangleRec (Rect, S.Theme.Light_Color);
+            end case;                   
+         end loop;
+      end loop;
+   end Draw_Squares;
 
    function Square_Rect
      (State : State_Type; Square : Chess.Square_Type) return Rectangle
@@ -72,17 +99,19 @@ package body UI.Gui is
    begin
       case State.Orientation is
          when White_Bottom =>
-            Row := 8 - Chess.Rank_Type'Pos(Rank);
+            Row := 8 - Chess.Rank_Type'Pos (Rank);
 
          when Black_Bottom =>
-            Row := Chess.Rank_Type'Pos(Rank) - 1;
+            Row := Chess.Rank_Type'Pos (Rank) - 1;
       end case;
 
       return
         (x      => 0.0,
-         y      => C_float (State.Border_Size) + C_float (Row) * C_float(State.Square_Size),
-         width  => C_float(State.Border_Size),
-         height => C_float(State.Square_Size));
+         y      =>
+           C_float (State.Border_Size)
+           + C_float (Row) * C_float (State.Square_Size),
+         width  => C_float (State.Border_Size),
+         height => C_float (State.Square_Size));
    end Border_Rank_Rect;
 
    function Border_File_Rect
@@ -99,10 +128,13 @@ package body UI.Gui is
       end case;
 
       return
-        (x      => C_float (Col) * C_float(State.Square_Size) + C_Float(State.Border_Size),
-         y      => C_float(State.Dimensions - State.Border_Size), 
-         width  => C_float(State.Square_Size),
-         height => C_float(State.Border_Size));
+        (x      =>
+           C_float (Col)
+           * C_float (State.Square_Size)
+           + C_Float (State.Border_Size),
+         y      => C_float (State.Dimensions - State.Border_Size),
+         width  => C_float (State.Square_Size),
+         height => C_float (State.Border_Size));
    end Border_File_Rect;
 
    function Rect_Center_Position

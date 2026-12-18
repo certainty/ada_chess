@@ -60,7 +60,7 @@ private
 
    function Border_Rank_Rect
      (State : State_Type; Rank : Chess.Rank_Type) return Raylib.Rectangle;
-   
+
    function Border_File_Rect
      (State : State_Type; File : Chess.File_Type) return Raylib.Rectangle;
 
@@ -69,8 +69,9 @@ private
      (Rect : Raylib.Rectangle; Width, Height : C_float) return Raylib.Vector2;
 
    procedure Draw_Borders (S : State_Type);
-   
+
    procedure Draw_Squares (S : State_Type);
 
-   procedure Draw_Piece (S: State_Type; Rectangle: Raylib.Rectangle; Piece: Chess.Piece_Type);
+   procedure Draw_Piece
+     (S : State_Type; Rectangle : Raylib.Rectangle; Piece : Chess.Piece_Type);
 end UI.Gui;

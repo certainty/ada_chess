@@ -7,7 +7,6 @@
 with Ada.Text_IO;
 with Ada.Strings;
 with Ada.Strings.Fixed;
-with Ada.Real_Time;
 with Chess.Engine;
 with Chess.Engine.Search;
 with Chess.Engine.Zobrist;
@@ -304,72 +303,6 @@ package body Chess.UCI is
    function Img (N : Integer) return String is
      (ASF.Trim (Integer'Image (N), Ada.Strings.Both));
 
-   -- Iterative deepening with a time budget. Searches depth 1, 2, 3...
-   -- up to Max_Depth, stopping when the time budget (in milliseconds)
-   -- is exhausted. Returns the best move from the last fully completed
-   -- depth. A safety margin keeps us under the budget.
-   procedure Best_Move_Iterative
-     (TT           : in out Chess.Engine.Search.TT_Type;
-      Pos          : Position_Type;
-      Max_Depth    : Natural;
-      Budget_MS    : Natural;
-      M            : out Move_Type;
-      Success      : out Boolean;
-      Depth_Reached : out Natural)
-   is
-      use Chess.Engine.Search;
-      use type Ada.Real_Time.Time;
-      use type Ada.Real_Time.Time_Span;
-
-      Start_Time  : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
-      Safety_Margin_MS : constant := 10;
-      Effective_Budget_MS : constant Natural :=
-        (if Budget_MS > Safety_Margin_MS
-         then Budget_MS - Safety_Margin_MS
-         else Budget_MS);
-
-      Best_So_Far : Move_Type;
-      Found_Any   : Boolean := False;
-      Last_Depth  : Natural := 0;
-
-      function Elapsed_MS return Natural is
-        (Natural (Ada.Real_Time.To_Duration
-          (Ada.Real_Time.Clock - Start_Time) * 1000.0));
-   begin
-      M := (Source => (File => A, Rank => 1),
-            Target => (File => A, Rank => 1),
-            Promotion => No_Promotion);
-      Success := False;
-
-      for D in 1 .. Max_Depth loop
-         -- Check if we have time for another iteration.
-         if Found_Any and then Elapsed_MS >= Effective_Budget_MS then
-            exit;
-         end if;
-
-         declare
-            Iter_M : Move_Type;
-            Iter_OK : Boolean;
-         begin
-            Best_Move (TT, Pos, D, Iter_M, Iter_OK);
-            if Iter_OK then
-               Best_So_Far := Iter_M;
-               Found_Any := True;
-               Last_Depth := D;
-            else
-               -- No legal moves at this depth; stop.
-               exit;
-            end if;
-         end;
-      end loop;
-
-      if Found_Any then
-         M := Best_So_Far;
-         Success := True;
-      end if;
-      Depth_Reached := Last_Depth;
-   end Best_Move_Iterative;
-
    -- Handle a "go" command synchronously. Parses depth, movetime,
    -- wtime/btime/winc/binc. When a book is loaded and enabled, the book
    -- is checked first; a legal book move is played immediately without
@@ -569,7 +502,7 @@ package body Chess.UCI is
             -- Fall back to search if the book didn't provide a move.
             if not OK then
                if Use_Time then
-                  Best_Move_Iterative
+                  Chess.Engine.Search.Best_Move_Iterative
                     (TT, Pos, Max_Depth, Budget_MS, M, OK, Depth_Reached);
                   if OK and then Depth_Reached > 0 then
                      Depth := Depth_Reached;

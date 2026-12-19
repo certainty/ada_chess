@@ -73,6 +73,21 @@ is
       M       : out Move_Type;
       Success : out Boolean);
 
+   -- Iterative deepening with a time budget. Searches depth 1, 2, 3...
+   -- up to Max_Depth, stopping when the time budget (in milliseconds)
+   -- is exhausted. Returns the best move from the last fully completed
+   -- depth. Depth_Reached reports the deepest completed iteration.
+   -- Uses Ada.Real_Time internally; not SPARK-proven.
+   procedure Best_Move_Iterative
+     (TT            : in out TT_Type;
+      Pos           : Position_Type;
+      Max_Depth     : Natural;
+      Budget_MS     : Natural;
+      M             : out Move_Type;
+      Success       : out Boolean;
+      Depth_Reached : out Natural)
+     with SPARK_Mode => Off;
+
    -- Extract the principal variation from the TT.
    -- Max_PV_Len is the maximum number of moves to extract.
    procedure Extract_PV

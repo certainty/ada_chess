@@ -7,6 +7,7 @@
 -- defined (termination cannot be proven); the spec remains SPARK_Mode On.
 ------------------------------------------------------------------------------
 
+with Ada.Real_Time;
 with Chess.Engine.Eval;
 with Chess.Engine.Zobrist;
 
@@ -518,5 +519,71 @@ is
       end loop;
       PV_Len := Count;
    end Extract_PV;
+
+   ---------------------------------------------------------------------------
+   -- Iterative deepening with time budget
+   ---------------------------------------------------------------------------
+
+   -- Searches depth 1, 2, 3... up to Max_Depth, stopping when the time
+   -- budget is exhausted. Returns the best move from the last fully
+   -- completed depth. A 10ms safety margin keeps us under the budget.
+   -- Ported from Haskell bestMoveTimedWithTT.
+   procedure Best_Move_Iterative
+     (TT            : in out TT_Type;
+      Pos           : Position_Type;
+      Max_Depth     : Natural;
+      Budget_MS     : Natural;
+      M             : out Move_Type;
+      Success       : out Boolean;
+      Depth_Reached : out Natural)
+   is
+      use type Ada.Real_Time.Time;
+      use type Ada.Real_Time.Time_Span;
+
+      Start_Time : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
+      Safety_Margin_MS : constant := 10;
+      Effective_Budget_MS : constant Natural :=
+        (if Budget_MS > Safety_Margin_MS
+         then Budget_MS - Safety_Margin_MS
+         else Budget_MS);
+
+      Best_So_Far : Move_Type;
+      Found_Any   : Boolean := False;
+      Last_Depth  : Natural := 0;
+
+      function Elapsed_MS return Natural is
+        (Natural (Ada.Real_Time.To_Duration
+          (Ada.Real_Time.Clock - Start_Time) * 1000.0));
+   begin
+      M := Null_Move;
+      Success := False;
+      Depth_Reached := 0;
+
+      for D in 1 .. Max_Depth loop
+         if Found_Any and then Elapsed_MS >= Effective_Budget_MS then
+            exit;
+         end if;
+
+         declare
+            Iter_M  : Move_Type;
+            Iter_OK : Boolean;
+         begin
+            Best_Move (TT, Pos, D, Iter_M, Iter_OK);
+            if Iter_OK then
+               Best_So_Far := Iter_M;
+               Found_Any := True;
+               Last_Depth := D;
+            else
+               exit;
+            end if;
+         end;
+      end loop;
+
+      if Found_Any then
+         M := Best_So_Far;
+         Success := True;
+         Depth_Reached := Last_Depth;
+      end if;
+   end Best_Move_Iterative;
 
 end Chess.Engine.Search;

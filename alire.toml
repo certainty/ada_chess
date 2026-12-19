@@ -10,6 +10,7 @@ tags = ["2"]
 
 [[depends-on]]
 raylib = "^1.0.1"
+aunit = "^26.0.0"
 
 [[pins]]
 raylib = { url='https://github.com/Fabien-Chouteau/raylib-ada.git' }

@@ -13,10 +13,6 @@ procedure Ada_Chess is
    Moves : Move_Array;
    Count : Natural;
 
-   function File_Char (File : File_Type) return Character is
-     (case File is
-        when A => 'a', when B => 'b', when C => 'c', when D => 'd',
-        when E => 'e', when F => 'f', when G => 'g', when H => 'h');
 begin
    Initialize;
 

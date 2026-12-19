@@ -258,32 +258,6 @@ is
 
    type Piece_List is array (1 .. Max_Pieces) of Piece_Entry;
 
-   procedure Char_To_Piece
-     (C       : Character;
-      Piece   : out Piece_Type;
-      Success : out Boolean)
-   is
-   begin
-      Success := True;
-      case C is
-         when 'P' => Piece := WHT (Pawn);
-         when 'N' => Piece := WHT (Knight);
-         when 'B' => Piece := WHT (Bishop);
-         when 'R' => Piece := WHT (Rook);
-         when 'Q' => Piece := WHT (Queen);
-         when 'K' => Piece := WHT (King);
-         when 'p' => Piece := BLK (Pawn);
-         when 'n' => Piece := BLK (Knight);
-         when 'b' => Piece := BLK (Bishop);
-         when 'r' => Piece := BLK (Rook);
-         when 'q' => Piece := BLK (Queen);
-         when 'k' => Piece := BLK (King);
-         when others =>
-            Piece   := WHT (Pawn);
-            Success := False;
-      end case;
-   end Char_To_Piece;
-
    procedure Parse_Placement
      (F       : Field_Type;
       Pieces  : out Piece_List;

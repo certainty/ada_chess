@@ -5,15 +5,15 @@
 -- Parses a single game into its header tags, the SAN move strings of
 -- the main line, and the game result. Comments ({ ... } and ;...),
 -- NAGs ($1, ...) and recursive annotation variations are skipped.
--- SAN_To_Move resolves a SAN string against the legal moves of a
--- position and Replay_PGN replays a whole game from the start
--- position.
+-- SAN resolution is delegated to Chess.SAN.SAN_To_Move.
+-- Replay_PGN replays a whole game from the start position.
 --
 -- Fixed-size buffers only (no heap allocation), SPARK_Mode => On.
 ------------------------------------------------------------------------------
 
 with Chess;
 with Chess.Engine;
+with Chess.SAN;
 
 package Chess.PGN
    with SPARK_Mode => On
@@ -24,7 +24,7 @@ is
    Max_Headers    : constant := 20;
    Max_Header_Len : constant := 64;
    Max_Moves      : constant := 512;
-   Max_SAN_Len    : constant := 8;
+   Max_SAN_Len    : constant := Chess.SAN.Max_SAN_Len;
    Max_Result_Len : constant := 8;
 
    type Header_Entry is record
@@ -53,14 +53,6 @@ is
    procedure Parse_PGN
      (Input   : String;
       Game    : out PGN_Game;
-      Success : out Boolean);
-
-   -- Resolve a SAN string to a legal move in the given position.
-   -- Returns False if the SAN cannot be resolved.
-   procedure SAN_To_Move
-     (Pos     : Position_Type;
-      SAN     : String;
-      M       : out Move_Type;
       Success : out Boolean);
 
    -- Replay a parsed game from the start position.

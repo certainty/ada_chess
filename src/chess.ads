@@ -87,6 +87,25 @@ is
    function BLK (Kind : Kind_Type) return Piece_Type is
      (Color => Dark, Kind => Kind);
 
+   -- Character <-> piece mapping (FEN/SAN notation).
+   -- Uppercase = Light, lowercase = Dark. PNBRQK / pnbrqk.
+   procedure Char_To_Piece
+     (C       : Character;
+      Piece   : out Piece_Type;
+      Success : out Boolean);
+
+   function Piece_To_Char (Piece : Piece_Type) return Character;
+
+   -- File to character ('a'..'h').
+   function File_Char (F : File_Type) return Character is
+     (Character'Val (Character'Pos ('a') + File_Type'Pos (F)));
+
+   -- Character to file ('a'..'h' or 'A'..'H'). Sets Success accordingly.
+   procedure Char_To_File
+     (C       : Character;
+      F       : out File_Type;
+      Success : out Boolean);
+
    ---------------------------------------------------------------------------
    -- Moves
    ---------------------------------------------------------------------------

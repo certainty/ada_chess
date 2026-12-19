@@ -205,4 +205,234 @@ is
 
    end Move_To_SAN;
 
+   ---------------------------------------------------------------------------
+   -- SAN resolution helpers (for SAN_To_Move)
+   ---------------------------------------------------------------------------
+
+   -- A SAN string split into its base and promotion suffix.
+   type SAN_Parts is record
+      Base     : String (1 .. Max_SAN_Len);
+      Base_Len : Natural range 0 .. Max_SAN_Len;
+      Promo    : Promotion_Type;
+      Overflow : Boolean;
+   end record;
+
+   -- Split a SAN string into its base and promotion suffix, ignoring
+   -- any trailing check/mate marker.
+   procedure Split_Suffix (S : String; Parts : out SAN_Parts) is
+      B   : String (1 .. Max_SAN_Len);
+      Len : Natural;
+   begin
+      Parts := (Base     => (others => ' '),
+                Base_Len => 0,
+                Promo    => No_Promotion,
+                Overflow => False);
+      if S'Length = 0 then
+         return;
+      end if;
+      if S'Length > Max_SAN_Len then
+         Parts.Overflow := True;
+         return;
+      end if;
+
+      B (1 .. S'Length) := S;
+      Len := S'Length;
+
+      -- Strip trailing check/mate markers.
+      while Len > 0 and then (B (Len) = '+' or else B (Len) = '#') loop
+         Len := Len - 1;
+      end loop;
+
+      -- Strip a promotion suffix (=Q, =R, =B, =N).
+      if Len >= 2 and then B (Len - 1) = '=' then
+         case B (Len) is
+            when 'Q' =>
+               Parts.Promo := Promote_To_Queen;
+               Parts.Base_Len := Len - 2;
+            when 'R' =>
+               Parts.Promo := Promote_To_Rook;
+               Parts.Base_Len := Len - 2;
+            when 'B' =>
+               Parts.Promo := Promote_To_Bishop;
+               Parts.Base_Len := Len - 2;
+            when 'N' =>
+               Parts.Promo := Promote_To_Knight;
+               Parts.Base_Len := Len - 2;
+            when others =>
+               null;
+         end case;
+      end if;
+
+      if Parts.Promo = No_Promotion then
+         Parts.Base_Len := Len;
+      end if;
+
+      if Parts.Base_Len > 0 then
+         Parts.Base (1 .. Parts.Base_Len) := B (1 .. Parts.Base_Len);
+      end if;
+   end Split_Suffix;
+
+   function Same_Base (A, B : SAN_Parts) return Boolean is
+   begin
+      if A.Overflow or else B.Overflow then
+         return False;
+      end if;
+      if A.Base_Len /= B.Base_Len then
+         return False;
+      end if;
+      if A.Base_Len = 0 then
+         return True;
+      end if;
+      return A.Base (1 .. A.Base_Len) = B.Base (1 .. B.Base_Len);
+   end Same_Base;
+
+   function Base_Eq_Str (A : SAN_Parts; S : String) return Boolean is
+   begin
+      if A.Overflow then
+         return False;
+      end if;
+      if A.Base_Len /= S'Length then
+         return False;
+      end if;
+      if A.Base_Len = 0 then
+         return True;
+      end if;
+      return A.Base (1 .. A.Base_Len) = S;
+   end Base_Eq_Str;
+
+   -- True if the space-padded buffer Buf, trimmed of trailing
+   -- spaces, equals S exactly.
+   function Trimmed_Equal (Buf : String; S : String) return Boolean is
+      L : Natural := Buf'Length;
+   begin
+      while L > 0 and then Buf (Buf'First + L - 1) = ' ' loop
+         L := L - 1;
+      end loop;
+      if L /= S'Length then
+         return False;
+      end if;
+      if L = 0 then
+         return True;
+      end if;
+      return Buf (Buf'First .. Buf'First + L - 1) = S;
+   end Trimmed_Equal;
+
+   -- The correct SAN base for an en passant capture, which
+   -- Move_To_SAN renders as a quiet move because the target square
+   -- is empty (e.g. "exd6").
+   procedure En_Passant_Base
+     (Pos   : Position_Type;
+      M     : Move_Type;
+      Base  : out String;
+      Is_EP : out Boolean)
+   is
+      Piece  : Piece_Type;
+      Found  : Boolean;
+      From_S : String (1 .. 2);
+      To_S   : String (1 .. 2);
+   begin
+      Base  := (others => ' ');
+      Is_EP := False;
+
+      Get_Square (Pos, M.Source, Piece, Found);
+      if not Found or else Piece.Kind /= Pawn then
+         return;
+      end if;
+      if not Pos.En_Passant_Valid
+        or else M.Target /= Pos.En_Passant_Target
+        or else not Is_Empty (Pos, M.Target)
+        or else M.Source.File = M.Target.File
+      then
+         return;
+      end if;
+
+      From_S := Square_To_String (M.Source);
+      To_S   := Square_To_String (M.Target);
+      Base (Base'First)     := From_S (1);
+      Base (Base'First + 1) := 'x';
+      Base (Base'First + 2) := To_S (1);
+      Base (Base'First + 3) := To_S (2);
+      Is_EP := True;
+   end En_Passant_Base;
+
+   ---------------------------------------------------------------------------
+   -- SAN_To_Move: resolve a SAN string to a legal move
+   ---------------------------------------------------------------------------
+
+   procedure SAN_To_Move
+     (Pos     : Position_Type;
+      SAN     : String;
+      M       : out Move_Type;
+      Success : out Boolean)
+   is
+      Moves     : Move_Array;
+      Count     : Natural;
+      San_Buf   : String (1 .. Max_SAN_Len);
+      Gen_Len   : Natural;
+      In_Parts  : SAN_Parts;
+      Gen_Parts : SAN_Parts;
+      EP_Buf    : String (1 .. 4);
+      EP        : Boolean;
+      Idx       : Natural;
+   begin
+      M := Mk_Move ((File => A, Rank => 1), (File => A, Rank => 1));
+      Success := False;
+
+      Legal_Moves (Pos, Moves, Count);
+
+      -- Primary strategy: exact match against Move_To_SAN rendering.
+      Idx := 0;
+      while Idx < Count loop
+         Move_To_SAN (Pos, Moves (Idx), San_Buf);
+         if Trimmed_Equal (San_Buf, SAN) then
+            M := Moves (Idx);
+            Success := True;
+            return;
+         end if;
+         Idx := Idx + 1;
+      end loop;
+
+      -- Lenient fallback: underpromotions and en passant captures.
+      Split_Suffix (SAN, In_Parts);
+      if In_Parts.Overflow then
+         return;
+      end if;
+
+      Idx := 0;
+      while Idx < Count loop
+         Move_To_SAN (Pos, Moves (Idx), San_Buf);
+
+         Gen_Len := San_Buf'Length;
+         while Gen_Len > 0 and then San_Buf (Gen_Len) = ' ' loop
+            Gen_Len := Gen_Len - 1;
+         end loop;
+
+         if Gen_Len > 0 then
+            Split_Suffix (San_Buf (1 .. Gen_Len), Gen_Parts);
+            En_Passant_Base (Pos, Moves (Idx), EP_Buf, EP);
+
+            if Same_Base (In_Parts, Gen_Parts)
+              or else (EP and then Base_Eq_Str (In_Parts, EP_Buf))
+            then
+               if In_Parts.Promo = No_Promotion
+                 and then Gen_Parts.Promo = No_Promotion
+               then
+                  M := Moves (Idx);
+                  Success := True;
+                  return;
+               elsif In_Parts.Promo /= No_Promotion
+                 and then Gen_Parts.Promo /= No_Promotion
+               then
+                  M := Moves (Idx);
+                  M.Promotion := In_Parts.Promo;
+                  Success := True;
+                  return;
+               end if;
+            end if;
+         end if;
+
+         Idx := Idx + 1;
+      end loop;
+   end SAN_To_Move;
+
 end Chess.SAN;

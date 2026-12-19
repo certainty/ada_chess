@@ -2,3 +2,6 @@
 /bin/
 /alire/
 /config/
+*.ali
+*.o
+*.adb~

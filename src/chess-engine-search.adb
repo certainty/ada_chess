@@ -421,8 +421,39 @@ is
       for I in 0 .. Count - 1 loop
          Next_Pos := Pos;
          Apply_Move (Next_Pos, Moves (I));
-         Negamax (TT, Next_Pos, Ply + 1, Depth - 1, -Beta, -A, S);
-         S := -S;
+
+         -- Late Move Reduction: for quiet moves beyond the first few,
+         -- at sufficient depth, search at reduced depth first with a
+         -- null window. Re-search at full depth only if it beats alpha.
+         declare
+            Is_Quiet : constant Boolean :=
+              not Is_Capture (Pos, Moves (I))
+              and then Moves (I).Promotion = No_Promotion;
+            Do_LMR   : constant Boolean :=
+              Is_Quiet
+              and then I >= 3
+              and then Depth >= 3
+              and then not Is_In_Check (Pos, Player_Color (Pos.Side_To_Move));
+         begin
+            if Do_LMR then
+               -- Reduced-depth search with null window around alpha.
+               Negamax
+                 (TT, Next_Pos, Ply + 1, Depth - 2,
+                  -A - 1, -A, S);
+               S := -S;
+               if S > A then
+                  -- Promising: re-search at full depth.
+                  Negamax
+                    (TT, Next_Pos, Ply + 1, Depth - 1,
+                     -Beta, -A, S);
+                  S := -S;
+               end if;
+            else
+               Negamax (TT, Next_Pos, Ply + 1, Depth - 1, -Beta, -A, S);
+               S := -S;
+            end if;
+         end;
+
          if S >= Beta then
             -- Beta cutoff (fail-hard): the refutation move is stored.
             -- For quiet moves, record as killer and update history.

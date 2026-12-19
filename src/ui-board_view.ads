@@ -35,6 +35,17 @@ is
    -- stays on the engine side (once per click, in the GUI layer).
    type Target_Set is array (Board_Index) of Boolean;
 
+   -- A piece move animation in progress. The piece slides from the
+   -- source square to the target square over Duration seconds, with
+   -- ease-out cubic interpolation for natural deceleration.
+   type Move_Animation is record
+      Piece    : Piece_Type;
+      From     : Square_Type;
+      To       : Square_Type;
+      Elapsed  : Float := 0.0;  -- seconds since animation started
+      Duration : Float := 0.25; -- total animation duration in seconds
+   end record;
+
    -- UI-side representation of the board. The view renders from this
    -- record and reads input against it; it never touches Position_Type.
    type View_Model is record
@@ -48,6 +59,8 @@ is
       Last_Move      : Boolean := False;
       Last_From      : Square_Type := (File => A, Rank => 1);
       Last_To        : Square_Type := (File => A, Rank => 1);
+      Animation_Active : Boolean := False;
+      Animation        : Move_Animation;
    end record;
 
    -- The view slot for a square (piece placement lookup).

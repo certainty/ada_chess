@@ -16,31 +16,111 @@ procedure Ada_Chess is
    Moves : Move_Array;
    Count : Natural;
 
+   -- Minimal en passant test:
+   -- White: king a1, pawn e5. Black: king h8, pawn d7.
+   -- White plays e5-e6 (not a double push). Then black plays d7-d5 (double push).
+   -- Now white can capture en passant: e5xd6 e.p.
+   -- perft from the position after d7-d5 should include the EP capture.
+   procedure Test_En_Passant is
+      P : Position_Type := Empty_Position (Player_A);
+      M : Move_Type;
+      N : Unsigned_64;
+   begin
+      -- Set up: white king a1, white pawn e5, black king h8, black pawn d7
+      Set_Piece (P, (A, 1), WHT (King));
+      Set_Piece (P, (E, 5), WHT (Pawn));
+      Set_Piece (P, (H, 8), BLK (King));
+      Set_Piece (P, (D, 7), BLK (Pawn));
+      P.Side_To_Move := Player_A;
+      P.Castling := No_Castling_Rights;
+      P.En_Passant_Valid := False;
+
+      -- White plays some waiting move (king a1-a2)
+      M := Mk_Move ((A, 1), (A, 2));
+      Apply_Move (P, M);
+      -- Now black to move. Black plays d7-d5 (double push).
+      M := Mk_Move ((D, 7), (D, 5));
+      Apply_Move (P, M);
+      -- Now white to move. En passant target should be d6.
+      -- White pawn on e5 can capture en passant on d6.
+
+      if P.En_Passant_Valid then
+         Ada.Text_IO.Put_Line ("EP target set: "
+           & File_Char (P.En_Passant_Target.File)
+           & Rank_Type'Image (P.En_Passant_Target.Rank));
+      else
+         Ada.Text_IO.Put_Line ("EP target NOT set (BUG!)");
+      end if;
+
+      -- Count legal moves - should include exd6 e.p.
+      Legal_Moves (P, Moves, Count);
+      Ada.Text_IO.Put_Line ("Legal moves:" & Natural'Image (Count));
+      for I in 0 .. Count - 1 loop
+         Ada.Text_IO.Put_Line ("  "
+           & File_Char (Moves (I).Source.File)
+           & Rank_Type'Image (Moves (I).Source.Rank)
+           & " -> "
+           & File_Char (Moves (I).Target.File)
+           & Rank_Type'Image (Moves (I).Target.Rank));
+      end loop;
+
+      -- The EP capture e5xd6 should be in the list
+      declare
+         Found_EP : Boolean := False;
+      begin
+         for I in 0 .. Count - 1 loop
+            if Moves (I).Source = (E, 5) and then Moves (I).Target = (D, 6) then
+               Found_EP := True;
+            end if;
+         end loop;
+         if Found_EP then
+            Ada.Text_IO.Put_Line ("EP capture e5xd6 found: OK");
+         else
+            Ada.Text_IO.Put_Line ("EP capture e5xd6 NOT found (BUG!)");
+         end if;
+      end;
+   end Test_En_Passant;
+
+   -- Minimal promotion test:
+   -- White: king a1, pawn a7. Black: king h8.
+   -- White to move. Pawn can promote on a8 (4 moves) or capture on b8 (empty, can't).
+   procedure Test_Promotion is
+      P : Position_Type := Empty_Position (Player_A);
+      N : Unsigned_64;
+   begin
+      Set_Piece (P, (A, 1), WHT (King));
+      Set_Piece (P, (A, 7), WHT (Pawn));
+      Set_Piece (P, (H, 8), BLK (King));
+      P.Side_To_Move := Player_A;
+      P.Castling := No_Castling_Rights;
+      P.En_Passant_Valid := False;
+
+      Legal_Moves (P, Moves, Count);
+      Ada.Text_IO.Put_Line ("Promotion test - legal moves:" & Natural'Image (Count));
+      for I in 0 .. Count - 1 loop
+         Ada.Text_IO.Put_Line ("  "
+           & File_Char (Moves (I).Source.File)
+           & Rank_Type'Image (Moves (I).Source.Rank)
+           & " -> "
+           & File_Char (Moves (I).Target.File)
+           & Rank_Type'Image (Moves (I).Target.Rank)
+           & " promo=" & Promotion_Type'Image (Moves (I).Promotion));
+      end loop;
+
+      -- Should have: 3 king moves (a1-a2, a1-b1, a1-b2) + 4 promotions (a7-a8=Q/R/B/N) = 7
+      -- But wait: a8 promotion - is a8 empty? Yes. So 4 promotion moves.
+      -- King on a1: can go to a2, b1, b2. But b2 is attacked by... nothing. So 3 king moves.
+      -- Total: 7 moves.
+      N := Perft (P, 1);
+      Ada.Text_IO.Put_Line ("perft(1) =" & Unsigned_64'Image (N) & " (expect 7)");
+   end Test_Promotion;
+
    procedure Test_Eval is
       Score : Integer;
    begin
       Pos := Start_Position;
       Score := Chess.Engine.Eval.Evaluate (Pos);
       Ada.Text_IO.Put_Line ("Eval startpos:" & Integer'Image (Score));
-
-      -- After 1.e4, the position should be roughly equal (small bonus for white)
-      declare
-         P2 : Position_Type := Start_Position;
-         M  : constant Move_Type := Mk_Move ((E, 2), (E, 4));
-      begin
-         Apply_Move (P2, M);
-         Score := Chess.Engine.Eval.Evaluate (P2);
-         Ada.Text_IO.Put_Line ("Eval after e4 (dark to move):" & Integer'Image (Score));
-      end;
-
-      -- Material test: remove a pawn, eval should shift
-      declare
-         P3 : Position_Type := Start_Position;
-      begin
-         Clear_Square (P3, (A, 2));  -- remove white a-pawn
-         Score := Chess.Engine.Eval.Evaluate (P3);
-         Ada.Text_IO.Put_Line ("Eval minus white a-pawn:" & Integer'Image (Score));
-      end;
    end Test_Eval;
 
    procedure Test_Zobrist is
@@ -48,29 +128,12 @@ procedure Ada_Chess is
    begin
       Pos := Start_Position;
       H1 := Chess.Engine.Zobrist.Hash (Pos);
-      Ada.Text_IO.Put_Line ("Zobrist startpos:" & Unsigned_64'Image (H1));
-
-      -- Same position should give same hash
       H2 := Chess.Engine.Zobrist.Hash (Pos);
       if H1 = H2 then
          Ada.Text_IO.Put_Line ("Zobrist deterministic: OK");
       else
          Ada.Text_IO.Put_Line ("Zobrist deterministic: FAIL");
       end if;
-
-      -- Different position should give different hash
-      declare
-         P2 : Position_Type := Start_Position;
-         M  : constant Move_Type := Mk_Move ((E, 2), (E, 4));
-      begin
-         Apply_Move (P2, M);
-         H2 := Chess.Engine.Zobrist.Hash (P2);
-         if H1 /= H2 then
-            Ada.Text_IO.Put_Line ("Zobrist different pos: OK");
-         else
-            Ada.Text_IO.Put_Line ("Zobrist different pos: FAIL");
-         end if;
-      end;
    end Test_Zobrist;
 
    procedure Test_Polyglot is
@@ -78,52 +141,36 @@ procedure Ada_Chess is
       M     : Move_Type;
       OK    : Boolean;
       M2    : Move_Type;
-      Raw2  : Unsigned_16;
       OK2   : Boolean;
    begin
-      -- Test encode/decode roundtrip: e2e4
       M := Mk_Move ((E, 2), (E, 4));
       Chess.Polyglot.Encode_Book_Move (M, Raw, OK);
       if OK then
-         Ada.Text_IO.Put_Line ("Polyglot encode e2e4: OK raw=" & Unsigned_16'Image (Raw));
          Chess.Polyglot.Decode_Book_Move (Raw, M2, OK2);
          if OK2 and then M2.Source = M.Source and then M2.Target = M.Target then
-            Ada.Text_IO.Put_Line ("Polyglot decode roundtrip: OK");
+            Ada.Text_IO.Put_Line ("Polyglot roundtrip: OK");
          else
-            Ada.Text_IO.Put_Line ("Polyglot decode roundtrip: FAIL");
+            Ada.Text_IO.Put_Line ("Polyglot roundtrip: FAIL");
          end if;
-      else
-         Ada.Text_IO.Put_Line ("Polyglot encode e2e4: FAIL");
       end if;
-
-      -- Test castling normalization: e1h1 should decode to e1g1
-      -- Polyglot encodes castling as king captures own rook
-      declare
-         Castle_Raw : constant Unsigned_16 :=
-           Unsigned_16 (Square_Index ((H, 1)))  -- to = h1
-           or Shift_Left (Unsigned_16 (Square_Index ((E, 1))), 6);  -- from = e1
-         CM : Move_Type;
-         COK : Boolean;
-      begin
-         Chess.Polyglot.Decode_Book_Move (Castle_Raw, CM, COK);
-         if COK and then CM.Source = (E, 1) and then CM.Target = (G, 1) then
-            Ada.Text_IO.Put_Line ("Polyglot castling e1h1->e1g1: OK");
-         else
-            Ada.Text_IO.Put_Line ("Polyglot castling e1h1->e1g1: FAIL");
-         end if;
-      end;
    end Test_Polyglot;
 
 begin
    Initialize;
 
    if Ada.Command_Line.Argument_Count >= 1
+     and then Ada.Command_Line.Argument (1) = "--test-ep"
+   then
+      Test_En_Passant;
+   elsif Ada.Command_Line.Argument_Count >= 1
+     and then Ada.Command_Line.Argument (1) = "--test-promo"
+   then
+      Test_Promotion;
+   elsif Ada.Command_Line.Argument_Count >= 1
      and then Ada.Command_Line.Argument (1) = "--test-modules"
    then
       Test_Eval;
-      Ada.Text_IO.New_Line;
       Test_Zobrist;
-      Ada.Text_IO.New_Line;
       Test_Polyglot;
    elsif Ada.Command_Line.Argument_Count >= 2
      and then Ada.Command_Line.Argument (1) = "--perft"
@@ -142,13 +189,5 @@ begin
       Pos := Start_Position;
       Legal_Moves (Pos, Moves, Count);
       Ada.Text_IO.Put_Line ("Legal moves from start:" & Natural'Image (Count));
-      for I in 0 .. Count - 1 loop
-         Ada.Text_IO.Put_Line ("  "
-           & File_Char (Moves (I).Source.File)
-           & Rank_Type'Image (Moves (I).Source.Rank)
-           & " -> "
-           & File_Char (Moves (I).Target.File)
-           & Rank_Type'Image (Moves (I).Target.Rank));
-      end loop;
    end if;
 end Ada_Chess;

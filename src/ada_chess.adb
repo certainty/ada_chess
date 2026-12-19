@@ -216,6 +216,19 @@ begin
      and then Ada.Command_Line.Argument (1) = "--gui-engine"
    then
       Ui.Gui.Run_GUI (Ui.Config.Engine_Config);
+   elsif Ada.Command_Line.Argument_Count >= 2
+     and then Ada.Command_Line.Argument (1) = "--level"
+   then
+      -- --level N: launch GUI vs engine at strength level N (1-10).
+      declare
+         Level : Positive;
+      begin
+         Level := Positive'Value (Ada.Command_Line.Argument (2));
+         Ui.Gui.Run_GUI (Ui.Config.Level_Config (Level));
+      exception
+         when Constraint_Error =>
+            Ada.Text_IO.Put_Line ("Invalid level. Usage: --level N (1-10)");
+      end;
    elsif Ada.Command_Line.Argument_Count >= 1
      and then Ada.Command_Line.Argument (1) = "--test-ep"
    then

@@ -55,4 +55,10 @@ is
    -- Like Default_Config, but the engine plays Dark (Player_B).
    function Engine_Config (Depth : Positive := 3) return Config_Type;
 
+   -- Engine strength presets (1-10). Higher = stronger.
+   -- Level 1: beginner (depth 1, 50ms, no book)
+   -- Level 5: club player (depth 3, 500ms, book)
+   -- Level 10: full strength (unlimited depth, 5000ms, book)
+   function Level_Config (Level : Positive) return Config_Type;
+
 end Ui.Config;

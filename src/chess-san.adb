@@ -13,8 +13,8 @@ is
 
    function Square_To_String (Sq : Square_Type) return String is
    begin
-      return (1 => Character'Val (Character'Pos ('a') + File_Type'Pos (Sq.File)),
-              2 => Character'Val (Character'Pos ('0') + Natural (Sq.Rank)));
+      return [1 => Character'Val (Character'Pos ('a') + File_Type'Pos (Sq.File)),
+              2 => Character'Val (Character'Pos ('0') + Natural (Sq.Rank))];
    end Square_To_String;
 
    ---------------------------------------------------------------------------
@@ -76,7 +76,7 @@ is
       end Append_Str;
 
    begin
-      Result := (others => ' ');
+      Result := [others => ' '];
       Pos_Idx := 1;
 
       Get_Square (Pos, M.Source, Piece, Found);
@@ -223,7 +223,7 @@ is
       B   : String (1 .. Max_SAN_Len);
       Len : Natural;
    begin
-      Parts := (Base     => (others => ' '),
+      Parts := (Base     => [others => ' '],
                 Base_Len => 0,
                 Promo    => No_Promotion,
                 Overflow => False);
@@ -331,7 +331,7 @@ is
       From_S : String (1 .. 2);
       To_S   : String (1 .. 2);
    begin
-      Base  := (others => ' ');
+      Base  := [others => ' '];
       Is_EP := False;
 
       Get_Square (Pos, M.Source, Piece, Found);

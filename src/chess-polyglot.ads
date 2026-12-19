@@ -17,15 +17,11 @@
 ------------------------------------------------------------------------------
 
 with Interfaces;
-with Chess;
 with Chess.Engine;
 
 package Chess.Polyglot
    with SPARK_Mode => On
 is
-   use type Interfaces.Unsigned_64;
-   use type Interfaces.Unsigned_16;
-   use type Interfaces.Unsigned_32;
    use Chess.Engine;
 
    -- One 16-byte book entry, decoded from big-endian bytes.

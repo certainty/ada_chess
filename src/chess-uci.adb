@@ -7,6 +7,7 @@
 with Ada.Text_IO;
 with Ada.Strings;
 with Ada.Strings.Fixed;
+with Chess.Engine;
 with Chess.Engine.Search;
 with Chess.Engine.Zobrist;
 with Chess.FEN;
@@ -15,6 +16,7 @@ with Chess.SAN;
 package body Chess.UCI is
 
    use Ada.Text_IO;
+   use Chess.Engine;
 
    package ASF renames Ada.Strings.Fixed;
 
@@ -98,7 +100,7 @@ package body Chess.UCI is
       From_S : constant String := Square_To_UCI (M.Source);
       To_S   : constant String := Square_To_UCI (M.Target);
    begin
-      Result := (others => ' ');
+      Result := [others => ' '];
       Result (Result'First .. Result'First + 1) := From_S;
       Result (Result'First + 2 .. Result'First + 3) := To_S;
       Len := 4;
@@ -367,7 +369,7 @@ package body Chess.UCI is
          -- Optional info line: root score read back from the TT
          -- (root entries are stored as exact scores; mate scores are
          -- not stored, so no score is printed for them), plus the PV.
-         Info := (others => ' ');
+         Info := [others => ' '];
          Append ("info depth " & Img (Integer (Depth)));
          TT_Probe (TT, Chess.Engine.Zobrist.Hash (Pos), E, TFound);
          if TFound and then E.Depth >= Depth then

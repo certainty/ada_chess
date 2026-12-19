@@ -7,9 +7,6 @@
 -- defined (termination cannot be proven); the spec remains SPARK_Mode On.
 ------------------------------------------------------------------------------
 
-with Interfaces;
-with Chess;
-with Chess.Engine;
 with Chess.Engine.Eval;
 with Chess.Engine.Zobrist;
 
@@ -17,7 +14,6 @@ package body Chess.Engine.Search
    with SPARK_Mode => Off
 is
    use Interfaces;
-   use type Interfaces.Unsigned_64;
 
    -- Sentinel move for "no move" (never played; guarded by Has_Move).
    Null_Move : constant Move_Type :=
@@ -36,14 +32,14 @@ is
 
    procedure Init_TT (TT : out TT_Type) is
    begin
-      TT.Entries := (others =>
+      TT.Entries := [others =>
         (Key       => 0,
          Depth     => 0,
          Score     => 0,
          Flag      => TT_Exact,
          Best_Move => Null_Move,
-         Has_Move  => False));
-      TT.Valid := (others => False);
+         Has_Move  => False)];
+      TT.Valid := [others => False];
    end Init_TT;
 
    procedure TT_Probe
@@ -503,7 +499,7 @@ is
       N       : Natural := Max_Len;
       Count   : Natural := 0;
    begin
-      PV := (others => Null_Move);
+      PV := [others => Null_Move];
       while N > 0 and then Count < Max_Moves loop
          Key := Chess.Engine.Zobrist.Hash (P);
          TT_Probe (TT, Key, E, Found);

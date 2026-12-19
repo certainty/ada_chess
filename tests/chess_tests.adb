@@ -5,7 +5,6 @@
 
 with AUnit.Assertions;  use AUnit.Assertions;
 with Chess;
-with Chess.Engine.Bitboards;
 with Chess.Engine;
 with Chess.Engine.Eval;
 with Chess.Engine.Search;
@@ -14,13 +13,11 @@ with Chess.FEN;
 with Chess.SAN;
 with Chess.PGN;
 with Chess.Polyglot;
-with Chess.Load;
 with Interfaces;        use Interfaces;
 
 package body Chess_Tests is
 
    use Chess;
-   use Chess.Engine.Bitboards;
    use Chess.Engine;
 
    ---------------------------------------------------------------------------
@@ -106,7 +103,7 @@ package body Chess_Tests is
 
    procedure Test_Perft_Startpos (T : in out Test) is
       pragma Unreferenced (T);
-      Pos : Position_Type := Start_Position;
+      Pos : constant Position_Type := Start_Position;
    begin
       Assert (Natural (Perft (Pos, 0)) = 1, "startpos perft(0) = 1");
       Assert (Natural (Perft (Pos, 1)) = 20, "startpos perft(1) = 20");
@@ -179,7 +176,7 @@ package body Chess_Tests is
 
    procedure Test_SAN (T : in out Test) is
       pragma Unreferenced (T);
-      Pos : Position_Type := Start_Position;
+      Pos : constant Position_Type := Start_Position;
       M   : Move_Type;
       OK  : Boolean;
       S   : String (1 .. Chess.SAN.Max_SAN_Len);
@@ -248,7 +245,7 @@ package body Chess_Tests is
 
    procedure Test_Zobrist (T : in out Test) is
       pragma Unreferenced (T);
-      Pos : Position_Type := Start_Position;
+      Pos : constant Position_Type := Start_Position;
       H1  : Unsigned_64;
       H2  : Unsigned_64;
    begin
@@ -287,7 +284,7 @@ package body Chess_Tests is
    procedure Test_Search (T : in out Test) is
       pragma Unreferenced (T);
       TT     : Chess.Engine.Search.TT_Type;
-      Pos    : Position_Type := Start_Position;
+      Pos    : constant Position_Type := Start_Position;
       M      : Move_Type;
       OK     : Boolean;
       PV     : Move_Array;

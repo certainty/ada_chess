@@ -6,7 +6,6 @@
 -- and squares to algebraic names (e.g. "e4", "a1").
 ------------------------------------------------------------------------------
 
-with Chess;
 with Chess.Engine;
 
 package Chess.SAN

@@ -7,8 +7,6 @@
 -- SAN resolution is delegated to Chess.SAN.SAN_To_Move.
 ------------------------------------------------------------------------------
 
-with Chess.SAN;
-
 package body Chess.PGN
    with SPARK_Mode => On
 is
@@ -93,9 +91,9 @@ is
       Closed  : Boolean;
    begin
       Success   := False;
-      Name      := (others => ' ');
+      Name      := [others => ' '];
       Name_Len  := 0;
-      Value     := (others => ' ');
+      Value     := [others => ' '];
       Value_Len := 0;
 
       Idx := Idx + 1;  -- past '['
@@ -237,7 +235,7 @@ is
       L        : Natural := Raw'Length;
       Castling : Boolean;
    begin
-      Out_Buf := (others => ' ');
+      Out_Buf := [others => ' '];
       Out_Len := 0;
 
       while L > 0
@@ -297,15 +295,15 @@ is
       Header_Res_Found : Boolean;
       L                : Natural;
    begin
-      Game.Headers := (others =>
-        (Name      => (others => ' '),
-         Value     => (others => ' '),
+      Game.Headers := [others =>
+        (Name      => [others => ' '],
+         Value     => [others => ' '],
          Name_Len  => 0,
-         Value_Len => 0));
+         Value_Len => 0)];
       Game.Header_Count := 0;
-      Game.Moves := (others => (others => ' '));
+      Game.Moves := [others => (others => ' ')];
       Game.Move_Count := 0;
-      Game.Result := (others => ' ');
+      Game.Result := [others => ' '];
       Game.Result_Len := 0;
       Game.Valid := False;
       Success := False;
@@ -362,7 +360,7 @@ is
             Handled := True;
 
          elsif Match_At (Input, Idx, "1/2-1/2") then
-            Res_Buf := (others => ' ');
+            Res_Buf := [others => ' '];
             Res_Buf (1 .. 7) := "1/2-1/2";
             Res_Len := 7;
             Res_Found := True;
@@ -370,7 +368,7 @@ is
             Handled := True;
 
          elsif Match_At (Input, Idx, "1-0") then
-            Res_Buf := (others => ' ');
+            Res_Buf := [others => ' '];
             Res_Buf (1 .. 3) := "1-0";
             Res_Len := 3;
             Res_Found := True;
@@ -378,7 +376,7 @@ is
             Handled := True;
 
          elsif Match_At (Input, Idx, "0-1") then
-            Res_Buf := (others => ' ');
+            Res_Buf := [others => ' '];
             Res_Buf (1 .. 3) := "0-1";
             Res_Len := 3;
             Res_Found := True;
@@ -386,7 +384,7 @@ is
             Handled := True;
 
          elsif C = '*' then
-            Res_Buf := (others => ' ');
+            Res_Buf := [others => ' '];
             Res_Buf (1) := '*';
             Res_Len := 1;
             Res_Found := True;
@@ -444,7 +442,7 @@ is
                if L > Max_Result_Len then
                   L := Max_Result_Len;
                end if;
-               Game.Result := (others => ' ');
+               Game.Result := [others => ' '];
                if L > 0 then
                   Game.Result (1 .. L) := Game.Headers (I).Value (1 .. L);
                end if;
@@ -453,7 +451,7 @@ is
             end if;
          end loop;
          if not Header_Res_Found then
-            Game.Result := (others => ' ');
+            Game.Result := [others => ' '];
             Game.Result (1) := '*';
             Game.Result_Len := 1;
          end if;

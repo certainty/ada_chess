@@ -12,14 +12,10 @@
 ------------------------------------------------------------------------------
 
 with Interfaces;
-with Chess;
-with Chess.Engine;
 
 package Chess.Engine.Zobrist
    with SPARK_Mode => On
 is
-   use type Interfaces.Unsigned_64;
-
    -- The 781-entry Polyglot random table (from Random.hs).
    type Random_Array is array (Natural range 0 .. 780) of Interfaces.Unsigned_64;
    Polyglot_Random : constant Random_Array;
@@ -39,7 +35,7 @@ private
 
    -- Completion of the deferred constant declared in the visible part.
    Polyglot_Random : constant Random_Array :=
-     (
+     [
       16#9D39247E33776D41#, 16#2AF7398005AAA5C7#, 16#44DB015024623547#, 16#9C15F73E62A76AE2#,
       16#75834465489C0C89#, 16#3290AC3A203001BF#, 16#0FBBAD1F61042279#, 16#E83A908FF2FB60CA#,
       16#0D7E765D58755C10#, 16#1A083822CEAFE02D#, 16#9605D5F0E25EC3B0#, 16#D021FF5CD13A2ED5#,
@@ -236,5 +232,5 @@ private
       16#70CC73D90BC26E24#, 16#E21A6B35DF0C3AD7#, 16#003A93D8B2806962#, 16#1C99DED33CB890A1#,
       16#CF3145DE0ADD4289#, 16#D0E4427A5514FB72#, 16#77C621CC9FB3A483#, 16#67A34DAC4356550B#,
       16#F8D626AAAF278509#
-     );
+     ];
 end Chess.Engine.Zobrist;

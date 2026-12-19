@@ -26,7 +26,6 @@ procedure Ada_Chess is
    procedure Test_En_Passant is
       P : Position_Type := Empty_Position (Player_A);
       M : Move_Type;
-      N : Unsigned_64;
    begin
       -- Set up: white king a1, white pawn e5, black king h8, black pawn d7
       Set_Piece (P, (A, 1), WHT (King));

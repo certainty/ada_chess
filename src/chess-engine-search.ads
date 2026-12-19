@@ -11,15 +11,10 @@
 ------------------------------------------------------------------------------
 
 with Interfaces;
-with Chess;
-with Chess.Engine;
 
 package Chess.Engine.Search
    with SPARK_Mode => On
 is
-   use type Interfaces.Unsigned_64;
-   use Chess.Engine;
-
    type TT_Flag is (TT_Exact, TT_Lower_Bound, TT_Upper_Bound);
 
    type TT_Entry is record

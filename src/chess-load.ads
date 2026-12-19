@@ -8,7 +8,6 @@
 -- I/O wrapper that reads and parses the file first.
 ------------------------------------------------------------------------------
 
-with Chess;
 with Chess.Engine;
 with Chess.PGN;
 

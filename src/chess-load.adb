@@ -37,7 +37,7 @@ is
       end Append_Str;
 
    begin
-      Label := (others => ' ');
+      Label := [others => ' '];
       Label_Len := 0;
       Pos := 1;
 
@@ -95,10 +95,10 @@ is
       Lab_Len : Natural;
    begin
       Result.Pos := Start_Position;
-      Result.Move_History := (others => (others => ' '));
+      Result.Move_History := [others => (others => ' ')];
       Result.History_Len := 0;
       Result.Ply := 0;
-      Result.Game_Label := (others => ' ');
+      Result.Game_Label := [others => ' '];
       Result.Label_Len := 0;
       Result.Valid := False;
       Success := False;

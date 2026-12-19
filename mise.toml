@@ -28,7 +28,6 @@ run = "echo 'Ada formatting complete'"
 
 [env]
 _.path = ["~/.alire/bin"]
-ADAFLAGS = "-fno-strict-aliasing"
-C_INCLUDE_PATH = "{{ env.HOME }}/local/raylib-6.0_linux_amd64/include/:{{ env.C_INCLUDE_PATH }}"
+C_INCLUDE_PATH = "{{ env.HOME }}/.local/raylib-6.0_linux_amd64/include/:{{ env.C_INCLUDE_PATH }}"
 LIBRARY_PATH = "{{ env.HOME }}/.local/raylib-6.0_linux_amd64/lib/:{{ env.LIBRARY_PATH }}"
-LD_LIBRARY_PATH = "{{ env.HOME }}/.local/raylib-6._linux_amd64/lib/:{{ env.LIBRARY_PATH }}"
+LD_LIBRARY_PATH = "{{ env.HOME }}/.local/raylib-6.0_linux_amd64/lib/:{{ env.LD_LIBRARY_PATH }}"

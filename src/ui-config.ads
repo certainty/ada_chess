@@ -45,6 +45,9 @@ is
       Vs_Engine    => False,
       Engine_Depth => 3);
 
+   -- Duration of a piece move animation in seconds.
+   Move_Animation_Duration : constant Float := 0.25;
+
    -- Like Default_Config, but the engine plays Dark (Player_B).
    function Engine_Config (Depth : Positive := 3) return Config_Type;
 

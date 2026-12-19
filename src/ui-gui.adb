@@ -240,6 +240,7 @@ package body Ui.Gui is
       -- Transient UI state resets on every position change.
       Clear_Selection (VM);
       VM.Last_Move := False;
+      VM.Animation_Active := False;
    end Sync_View;
 
    -- Strip the trailing spaces that Move_To_SAN pads its buffer with.
@@ -370,13 +371,19 @@ package body Ui.Gui is
       end Find_Move;
 
       -- Apply a legal move, record its SAN, re-sync the view, and refresh
-      -- derived state.
+      -- derived state. Sets up a move animation so the piece slides from
+      -- source to target over Move_Animation_Duration seconds.
       procedure Apply_And_Record (M : Move_Type) is
          SAN_Buf   : SAN_String;
          Pre_Hash  : Interfaces.Unsigned_64;
          Old_Count : Natural;
+         Moved_Piece : Piece_Type;
+         Piece_Found : Boolean;
       begin
          Chess.SAN.Move_To_SAN (State.Pos, M, SAN_Buf);
+         -- Capture the moving piece before the move is applied, so the
+         -- animation knows what to render in flight.
+         Get_Square (State.Pos, M.Source, Moved_Piece, Piece_Found);
          -- Apply_Move pushes a placeholder (0) history slot for the
          -- pre-move position; replace it with the real Zobrist hash so
          -- the engine's zero-counting repetition check stays quiet and
@@ -397,8 +404,37 @@ package body Ui.Gui is
          State.View.Last_Move := True;
          State.View.Last_From := M.Source;
          State.View.Last_To := M.Target;
+         -- Set up the move animation. The view model now shows the piece
+         -- at the target square; Draw_Board skips it there and
+         -- Draw_Animating_Piece renders it sliding from source to target.
+         if Piece_Found then
+            State.View.Animation_Active := True;
+            State.View.Animation :=
+              (Piece    => Moved_Piece,
+               From     => M.Source,
+               To       => M.Target,
+               Elapsed  => 0.0,
+               Duration => Move_Animation_Duration);
+         end if;
          Update_Status;
       end Apply_And_Record;
+
+      -- Advance the move animation by one frame. Clears it when the
+      -- duration elapses (ported from updateAnimation in UI/Gui.hs).
+      procedure Update_Animation is
+         DT : constant Float := Float (GetFrameTime);
+      begin
+         if not State.View.Animation_Active then
+            return;
+         end if;
+         State.View.Animation.Elapsed :=
+           State.View.Animation.Elapsed + DT;
+         if State.View.Animation.Elapsed
+           >= State.View.Animation.Duration
+         then
+            State.View.Animation_Active := False;
+         end if;
+      end Update_Animation;
 
       -- Click-to-move input (ported from handleInput in UI/Gui.hs,
       -- without the drag-and-drop part). Board contents are read from
@@ -413,6 +449,9 @@ package body Ui.Gui is
       begin
          if State.Result /= Ongoing then
             return;  -- game over
+         end if;
+         if State.View.Animation_Active then
+            return;  -- animation in progress
          end if;
          if Cfg.Vs_Engine and then State.Pos.Side_To_Move = Player_B then
             return;  -- engine's turn
@@ -455,6 +494,7 @@ package body Ui.Gui is
       end Handle_Input;
 
       -- Synchronous engine search for the engine's side (Dark, Player_B).
+      -- Waits for any in-progress move animation to finish first.
       procedure Handle_Engine_Turn is
          M  : Move_Type;
          OK : Boolean;
@@ -462,6 +502,7 @@ package body Ui.Gui is
          if not Cfg.Vs_Engine
            or else State.Pos.Side_To_Move /= Player_B
            or else State.Result /= Ongoing
+           or else State.View.Animation_Active
          then
             return;
          end if;
@@ -491,6 +532,8 @@ package body Ui.Gui is
       end Draw_Piece_At;
 
       -- Draw all 64 squares from the view model: no engine queries here.
+      -- The piece at the animation target square is skipped -- it is
+      -- rendered in flight by Draw_Animating_Piece.
       procedure Draw_Board is
          X, Y  : Integer;
          Sq    : Square_Type;
@@ -555,12 +598,66 @@ package body Ui.Gui is
                   end if;
                end if;
 
-               if Slot.Is_Occupied then
+               -- Skip the piece at the animation target square; it is
+               -- rendered in flight by Draw_Animating_Piece.
+               if Slot.Is_Occupied
+                 and then not (State.View.Animation_Active
+                               and then Sq = State.View.Animation.To)
+               then
                   Draw_Piece_At (X, Y, Slot.Piece);
                end if;
             end loop;
          end loop;
       end Draw_Board;
+
+      -- Render the animating piece at its interpolated position between
+      -- the source and target squares. Uses ease-out cubic for natural
+      -- deceleration (ported from drawAnimatingPiece in UI/Gui/Render.hs).
+      procedure Draw_Animating_Piece is
+         FX, FY : Integer;
+         TX, TY : Integer;
+         T      : C.C_float;
+         Eased  : C.C_float;
+         PX, PY : C.C_float;
+         Size   : constant Integer := Cfg.Square_Size;
+         Factor : constant Integer :=
+           Integer'Max (1, Cfg.Square_Size / Cfg.Sprite_Size);
+         Piece_Size : constant Integer := Factor * Cfg.Sprite_Size;
+         Src    : Rectangle;
+         Dest   : Rectangle;
+      begin
+         if not State.View.Animation_Active then
+            return;
+         end if;
+
+         Square_Position (Cfg, State.View.Orientation,
+                          State.View.Animation.From, FX, FY);
+         Square_Position (Cfg, State.View.Orientation,
+                          State.View.Animation.To, TX, TY);
+
+         -- ease-out cubic: fast start, smooth deceleration
+         T := C.C_float'Min
+           (1.0, C.C_float (State.View.Animation.Elapsed)
+                 / C.C_float (State.View.Animation.Duration));
+         Eased := 1.0 - (1.0 - T) ** 3;
+
+         PX := C.C_float (FX) + (C.C_float (TX) - C.C_float (FX)) * Eased;
+         PY := C.C_float (FY) + (C.C_float (TY) - C.C_float (FY)) * Eased;
+
+         -- Center the sprite within the square, same as Draw_Piece_At.
+         Src := Rect
+           (Kind_Type'Pos (State.View.Animation.Piece.Kind)
+              * Cfg.Sprite_Size,
+            Color_Type'Pos (State.View.Animation.Piece.Color)
+              * Cfg.Sprite_Size,
+            Cfg.Sprite_Size, Cfg.Sprite_Size);
+         Dest := Rect
+           (Integer (PX) + (Size - Piece_Size) / 2,
+            Integer (PY) + (Size - Piece_Size) / 2,
+            Piece_Size, Piece_Size);
+
+         DrawTexturePro (Res.Sheet, Src, Dest, Vec (0, 0), 0.0, WHITE);
+      end Draw_Animating_Piece;
 
       -- Rank numbers on the left strip, file letters on the bottom strip,
       -- following the board orientation (borderRankRect/borderFileRect).
@@ -682,12 +779,14 @@ package body Ui.Gui is
       -- and resources still finalize (as no-ops) at scope exit.
       if Win.Ready then
          while not WindowShouldClose loop
+            Update_Animation;
             Handle_Input;
             Handle_Engine_Turn;
 
             BeginDrawing;
             ClearBackground (LIGHTGRAY);
             Draw_Board;
+            Draw_Animating_Piece;
             Draw_Borders;
             Draw_Panel;
             Draw_Result_Overlay;

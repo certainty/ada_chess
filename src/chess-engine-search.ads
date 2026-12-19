@@ -29,14 +29,28 @@ is
    -- Fixed-size transposition table (no heap). Direct-mapped by hash.
    Max_TT_Entries : constant := 2 ** 16;  -- 65536 entries
 
+   -- Maximum search ply for killer move storage.
+   Max_Ply : constant := 128;
+
    type TT_Entry_Array is array (Natural range 0 .. Max_TT_Entries - 1) of TT_Entry;
 
    -- Valid bitmask: which slots have been written
    type TT_Valid_Array is array (Natural range 0 .. Max_TT_Entries - 1) of Boolean;
 
+   -- Two killer moves per ply: quiet moves that caused beta cutoffs.
+   type Killer_Array is
+     array (Natural range 0 .. Max_Ply - 1, Natural range 1 .. 2) of Move_Type;
+
+   -- History heuristic: 64x64 table indexed by (from-square, to-square).
+   -- Incremented when a quiet move causes a beta cutoff.
+   type History_Array is
+     array (Natural range 0 .. 63, Natural range 0 .. 63) of Natural;
+
    type TT_Type is record
       Entries : TT_Entry_Array;
       Valid   : TT_Valid_Array;
+      Killers : Killer_Array;
+      History : History_Array;
    end record;
 
    procedure Init_TT (TT : out TT_Type);
@@ -51,15 +65,18 @@ is
 
    -- Quiescence search: resolve tactical positions at leaf nodes.
    function Quiesce
-     (Pos     : Position_Type;
+     (TT      : TT_Type;
+      Pos     : Position_Type;
       QDepth  : Natural;
       Alpha   : Integer;
       Beta    : Integer) return Integer;
 
    -- Negamax with alpha-beta pruning and transposition table.
+   -- Ply is the distance from the root (0 at root), used for killer moves.
    procedure Negamax
      (TT      : in out TT_Type;
       Pos     : Position_Type;
+      Ply     : Natural;
       Depth   : Natural;
       Alpha   : Integer;
       Beta    : Integer;

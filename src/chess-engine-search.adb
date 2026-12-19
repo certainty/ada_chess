@@ -41,6 +41,8 @@ is
          Best_Move => Null_Move,
          Has_Move  => False)];
       TT.Valid := [others => False];
+      TT.Killers := [others => [others => Null_Move]];
+      TT.History := [others => [others => 0]];
    end Init_TT;
 
    procedure TT_Probe
@@ -82,13 +84,19 @@ is
    end TT_Store;
 
    ---------------------------------------------------------------------------
-   -- Move ordering (MVV-LVA)
+   -- Move ordering (MVV-LVA + killers + history)
    ---------------------------------------------------------------------------
 
    -- Score a move for ordering purposes (higher = search first).
    -- Captures: victim value * 10 - attacker value. Promotions get a
-   -- large bonus. En passant gets +500. Quiet moves score 0.
-   function Move_Order_Score (Pos : Position_Type; M : Move_Type) return Integer is
+   -- large bonus. En passant gets +500. Killer moves get +8000/+7000.
+   -- Quiet moves get their history heuristic score.
+   function Move_Order_Score
+     (Pos  : Position_Type;
+      M    : Move_Type;
+      TT   : TT_Type;
+      Ply  : Natural) return Integer
+   is
       Piece       : Piece_Type;
       Found       : Boolean;
       Attacker_Val : Integer := 0;
@@ -123,6 +131,24 @@ is
          end if;
       end if;
 
+      -- Killer move bonus (quiet moves that caused beta cutoffs).
+      -- Only applies to non-capture moves.
+      if Victim_Val = 0
+        and then M.Promotion = No_Promotion
+        and then Ply < Max_Ply
+      then
+         if M = TT.Killers (Ply, 1) then
+            Score := Score + 8_000;
+         elsif M = TT.Killers (Ply, 2) then
+            Score := Score + 7_000;
+         else
+            -- History heuristic for other quiet moves.
+            Score := Score + Integer
+              (TT.History (Square_Index (M.Source),
+                           Square_Index (M.Target)));
+         end if;
+      end if;
+
       return Score;
    end Move_Order_Score;
 
@@ -130,6 +156,8 @@ is
    -- Move_Order_Score. Stable, in place, no heap.
    procedure Order_Moves
      (Pos   : Position_Type;
+      TT    : TT_Type;
+      Ply   : Natural;
       Moves : in out Move_Array;
       Count : Natural)
    is
@@ -140,11 +168,11 @@ is
       for I in 1 .. Count - 1 loop
          declare
             Key       : constant Move_Type := Moves (I);
-            Key_Score : constant Integer := Move_Order_Score (Pos, Key);
+            Key_Score : constant Integer := Move_Order_Score (Pos, Key, TT, Ply);
             J         : Natural := I;
          begin
             while J > 0
-              and then Move_Order_Score (Pos, Moves (J - 1)) < Key_Score
+              and then Move_Order_Score (Pos, Moves (J - 1), TT, Ply) < Key_Score
             loop
                Moves (J) := Moves (J - 1);
                J := J - 1;
@@ -154,18 +182,20 @@ is
       end loop;
    end Order_Moves;
 
-   -- Order moves with a transposition-table hint: sort by MVV-LVA, then
-   -- move the TT best move to the front if it is among the legal moves
-   -- (a TT move that is not legal, e.g. after a hash collision, is
-   -- ignored).
+   -- Order moves with a transposition-table hint: sort by MVV-LVA plus
+   -- killer/history, then move the TT best move to the front if it is
+   -- among the legal moves (a TT move that is not legal, e.g. after a
+   -- hash collision, is ignored).
    procedure Order_Moves_TT
      (Pos     : Position_Type;
+      TT      : TT_Type;
+      Ply     : Natural;
       TT_Move : Move_Type;
       Moves   : in out Move_Array;
       Count   : Natural)
    is
    begin
-      Order_Moves (Pos, Moves, Count);
+      Order_Moves (Pos, TT, Ply, Moves, Count);
       if Count = 0 then
          return;
       end if;
@@ -209,7 +239,8 @@ is
    -- "quiet". Capped at Max_Q_Depth plies. Fail-hard: the result is
    -- clamped to the (Alpha, Beta) window.
    function Quiesce
-     (Pos    : Position_Type;
+     (TT     : TT_Type;
+      Pos    : Position_Type;
       QDepth : Natural;
       Alpha  : Integer;
       Beta   : Integer) return Integer
@@ -241,14 +272,14 @@ is
             end if;
          end loop;
       end if;
-      Order_Moves (Pos, Moves, N_Capt);
+      Order_Moves (Pos, TT, 0, Moves, N_Capt);
 
       A := Integer'Max (Alpha, Stand_Pat);
       if N_Capt > 0 then
          for I in 0 .. N_Capt - 1 loop
             Next_Pos := Pos;
             Apply_Move (Next_Pos, Moves (I));
-            S := -Quiesce (Next_Pos, QDepth - 1, -Beta, -A);
+            S := -Quiesce (TT, Next_Pos, QDepth - 1, -Beta, -A);
             if S >= Beta then
                return Beta;
             end if;
@@ -270,6 +301,7 @@ is
    procedure Negamax
      (TT    : in out TT_Type;
       Pos   : Position_Type;
+      Ply   : Natural;
       Depth : Natural;
       Alpha : Integer;
       Beta  : Integer;
@@ -288,7 +320,7 @@ is
       Flag     : TT_Flag;
    begin
       if Depth = 0 then
-         Score := Quiesce (Pos, Max_Q_Depth, Alpha, Beta);
+         Score := Quiesce (TT, Pos, Max_Q_Depth, Alpha, Beta);
          return;
       end if;
 
@@ -331,9 +363,9 @@ is
       -- Even an entry too shallow for a cutoff still provides its best
       -- move for move ordering.
       if Found and then E.Has_Move then
-         Order_Moves_TT (Pos, E.Best_Move, Moves, Count);
+         Order_Moves_TT (Pos, TT, Ply, E.Best_Move, Moves, Count);
       else
-         Order_Moves (Pos, Moves, Count);
+         Order_Moves (Pos, TT, Ply, Moves, Count);
       end if;
 
       A := Alpha;
@@ -343,10 +375,30 @@ is
       for I in 0 .. Count - 1 loop
          Next_Pos := Pos;
          Apply_Move (Next_Pos, Moves (I));
-         Negamax (TT, Next_Pos, Depth - 1, -Beta, -A, S);
+         Negamax (TT, Next_Pos, Ply + 1, Depth - 1, -Beta, -A, S);
          S := -S;
          if S >= Beta then
             -- Beta cutoff (fail-hard): the refutation move is stored.
+            -- For quiet moves, record as killer and update history.
+            if not Is_Capture (Pos, Moves (I))
+              and then Moves (I).Promotion = No_Promotion
+            then
+               if Ply < Max_Ply then
+                  -- Shift killers: second becomes first, new becomes first.
+                  if TT.Killers (Ply, 1) /= Moves (I) then
+                     TT.Killers (Ply, 2) := TT.Killers (Ply, 1);
+                     TT.Killers (Ply, 1) := Moves (I);
+                  end if;
+               end if;
+               declare
+                  From_Idx : constant Natural := Square_Index (Moves (I).Source);
+                  To_Idx   : constant Natural := Square_Index (Moves (I).Target);
+               begin
+                  -- History heuristic: increment with depth-squared bonus.
+                  TT.History (From_Idx, To_Idx) :=
+                    TT.History (From_Idx, To_Idx) + Depth * Depth;
+               end;
+            end if;
             A := Beta;
             Best_Mv := Moves (I);
             Has_Best := True;
@@ -432,15 +484,15 @@ is
       end if;
 
       if Found and then E.Has_Move then
-         Order_Moves_TT (Pos, E.Best_Move, Moves, Count);
+         Order_Moves_TT (Pos, TT, 0, E.Best_Move, Moves, Count);
       else
-         Order_Moves (Pos, Moves, Count);
+         Order_Moves (Pos, TT, 0, Moves, Count);
       end if;
 
       -- First move: full window.
       Next_Pos := Pos;
       Apply_Move (Next_Pos, Moves (0));
-      Negamax (TT, Next_Pos, Child_Depth, -Infinity, Infinity, S);
+      Negamax (TT, Next_Pos, 1, Child_Depth, -Infinity, Infinity, S);
       Best_Score := -S;
       Best_Mv := Moves (0);
       A := Best_Score;
@@ -450,7 +502,7 @@ is
          for I in 1 .. Count - 1 loop
             Next_Pos := Pos;
             Apply_Move (Next_Pos, Moves (I));
-            Negamax (TT, Next_Pos, Child_Depth, -Infinity, -A, S);
+            Negamax (TT, Next_Pos, 1, Child_Depth, -Infinity, -A, S);
             S := -S;
             if S > Best_Score then
                Best_Score := S;

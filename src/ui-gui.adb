@@ -731,6 +731,15 @@ package body Ui.Gui is
          if Cfg.Vs_Engine then
             DrawTextEx (Res.UI_Font, "Human (Light) vs Engine (Dark)",
                         Vec (Board_Dim (Cfg) + 10, 12), 14.0, 1.0, GRAY);
+            declare
+               Info : constant String :=
+                 "Depth " & Num_Image (Cfg.Engine_Depth)
+                 & " " & Num_Image (Cfg.Engine_Time_MS) & "ms"
+                 & (if Cfg.Use_Book then " book" else "");
+            begin
+               DrawTextEx (Res.UI_Font, Info,
+                           Vec (Board_Dim (Cfg) + 10, 30), 12.0, 1.0, DARKGRAY);
+            end;
          else
             DrawTextEx (Res.UI_Font, "Human vs Human",
                         Vec (Board_Dim (Cfg) + 10, 12), 14.0, 1.0, GRAY);

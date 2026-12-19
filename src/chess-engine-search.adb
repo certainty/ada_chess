@@ -1,0 +1,526 @@
+------------------------------------------------------------------------------
+-- Search engine body: direct-mapped transposition table, MVV-LVA move
+-- ordering, quiescence search, fail-hard negamax with alpha-beta and TT,
+-- root search, and PV extraction. Ported from Haskell Chess.Engine.
+--
+-- SPARK_Mode is Off in the body because the search is recursively
+-- defined (termination cannot be proven); the spec remains SPARK_Mode On.
+------------------------------------------------------------------------------
+
+with Interfaces;
+with Chess;
+with Chess.Engine;
+with Chess.Engine.Eval;
+with Chess.Engine.Zobrist;
+
+package body Chess.Engine.Search
+   with SPARK_Mode => Off
+is
+   use Interfaces;
+   use type Interfaces.Unsigned_64;
+
+   -- Sentinel move for "no move" (never played; guarded by Has_Move).
+   Null_Move : constant Move_Type :=
+     (Source    => (File => Chess.A, Rank => 1),
+      Target    => (File => Chess.A, Rank => 1),
+      Promotion => No_Promotion);
+
+   Infinity : constant Integer := 1_000_000;
+
+   ---------------------------------------------------------------------------
+   -- Transposition table (direct-mapped)
+   ---------------------------------------------------------------------------
+
+   function Slot_Index (Key : Unsigned_64) return Natural is
+     (Natural (Key mod Unsigned_64 (Max_TT_Entries)));
+
+   procedure Init_TT (TT : out TT_Type) is
+   begin
+      TT.Entries := (others =>
+        (Key       => 0,
+         Depth     => 0,
+         Score     => 0,
+         Flag      => TT_Exact,
+         Best_Move => Null_Move,
+         Has_Move  => False));
+      TT.Valid := (others => False);
+   end Init_TT;
+
+   procedure TT_Probe
+     (TT    : TT_Type;
+      Key   : Unsigned_64;
+      E : out TT_Entry;
+      Found : out Boolean)
+   is
+      Idx : constant Natural := Slot_Index (Key);
+   begin
+      if TT.Valid (Idx) and then TT.Entries (Idx).Key = Key then
+         E := TT.Entries (Idx);
+         Found := True;
+      else
+         E := (Key       => Key,
+                   Depth     => 0,
+                   Score     => 0,
+                   Flag      => TT_Exact,
+                   Best_Move => Null_Move,
+                   Has_Move  => False);
+         Found := False;
+      end if;
+   end TT_Probe;
+
+   -- Store with depth-preferred replacement for the same key; a
+   -- different key mapping to the same slot simply overwrites it.
+   procedure TT_Store (TT : in out TT_Type; E : TT_Entry) is
+      Idx : constant Natural := Slot_Index (E.Key);
+   begin
+      if TT.Valid (Idx)
+        and then TT.Entries (Idx).Key = E.Key
+        and then TT.Entries (Idx).Depth > E.Depth
+      then
+         -- A shallow re-search never clobbers deeper analysis.
+         return;
+      end if;
+      TT.Entries (Idx) := E;
+      TT.Valid (Idx) := True;
+   end TT_Store;
+
+   ---------------------------------------------------------------------------
+   -- Move ordering (MVV-LVA)
+   ---------------------------------------------------------------------------
+
+   -- Score a move for ordering purposes (higher = search first).
+   -- Captures: victim value * 10 - attacker value. Promotions get a
+   -- large bonus. En passant gets +500. Quiet moves score 0.
+   function Move_Order_Score (Pos : Position_Type; M : Move_Type) return Integer is
+      Piece       : Piece_Type;
+      Found       : Boolean;
+      Attacker_Val : Integer := 0;
+      Victim_Val   : Integer := 0;
+      Score        : Integer := 0;
+   begin
+      Get_Square (Pos, M.Source, Piece, Found);
+      if Found then
+         Attacker_Val := Chess.Engine.Eval.Piece_Value (Piece.Kind);
+      end if;
+      Get_Square (Pos, M.Target, Piece, Found);
+      if Found then
+         Victim_Val := Chess.Engine.Eval.Piece_Value (Piece.Kind);
+      end if;
+
+      if Victim_Val > 0 then
+         Score := Victim_Val * 10 - Attacker_Val;
+      end if;
+
+      if M.Promotion /= No_Promotion then
+         Score := Score + 80_000
+           + Chess.Engine.Eval.Piece_Value (Promotion_Kind (M.Promotion));
+      end if;
+
+      -- En passant capture: target square is empty but it is a capture.
+      if Pos.En_Passant_Valid
+        and then M.Target = Pos.En_Passant_Target
+      then
+         Get_Square (Pos, M.Source, Piece, Found);
+         if Found and then Piece.Kind = Pawn then
+            Score := Score + 500;
+         end if;
+      end if;
+
+      return Score;
+   end Move_Order_Score;
+
+   -- Insertion sort of Moves (0 .. Count - 1) by descending
+   -- Move_Order_Score. Stable, in place, no heap.
+   procedure Order_Moves
+     (Pos   : Position_Type;
+      Moves : in out Move_Array;
+      Count : Natural)
+   is
+   begin
+      if Count < 2 then
+         return;
+      end if;
+      for I in 1 .. Count - 1 loop
+         declare
+            Key       : constant Move_Type := Moves (I);
+            Key_Score : constant Integer := Move_Order_Score (Pos, Key);
+            J         : Natural := I;
+         begin
+            while J > 0
+              and then Move_Order_Score (Pos, Moves (J - 1)) < Key_Score
+            loop
+               Moves (J) := Moves (J - 1);
+               J := J - 1;
+            end loop;
+            Moves (J) := Key;
+         end;
+      end loop;
+   end Order_Moves;
+
+   -- Order moves with a transposition-table hint: sort by MVV-LVA, then
+   -- move the TT best move to the front if it is among the legal moves
+   -- (a TT move that is not legal, e.g. after a hash collision, is
+   -- ignored).
+   procedure Order_Moves_TT
+     (Pos     : Position_Type;
+      TT_Move : Move_Type;
+      Moves   : in out Move_Array;
+      Count   : Natural)
+   is
+   begin
+      Order_Moves (Pos, Moves, Count);
+      if Count = 0 then
+         return;
+      end if;
+      for I in 0 .. Count - 1 loop
+         if Moves (I) = TT_Move then
+            if I > 0 then
+               declare
+                  M : constant Move_Type := Moves (I);
+               begin
+                  for J in reverse 0 .. I - 1 loop
+                     Moves (J + 1) := Moves (J);
+                  end loop;
+                  Moves (0) := M;
+               end;
+            end if;
+            return;
+         end if;
+      end loop;
+   end Order_Moves_TT;
+
+   -- Whether a move is a capture (including en passant).
+   function Is_Capture (Pos : Position_Type; M : Move_Type) return Boolean is
+     (Is_Occupied (Pos, M.Target)
+      or else (Pos.En_Passant_Valid
+               and then M.Target = Pos.En_Passant_Target));
+
+   ---------------------------------------------------------------------------
+   -- Mate scores
+   ---------------------------------------------------------------------------
+
+   -- Mate scores depend on the remaining depth, so they are never stored
+   -- in the transposition table.
+   function Is_Mate_Score (S : Integer) return Boolean is
+     (S >= Mate_Score - 1000 or else S <= -(Mate_Score - 1000));
+
+   ---------------------------------------------------------------------------
+   -- Quiescence search
+   ---------------------------------------------------------------------------
+
+   -- At leaf nodes, keep searching captures until the position is
+   -- "quiet". Capped at Max_Q_Depth plies. Fail-hard: the result is
+   -- clamped to the (Alpha, Beta) window.
+   function Quiesce
+     (Pos    : Position_Type;
+      QDepth : Natural;
+      Alpha  : Integer;
+      Beta   : Integer) return Integer
+   is
+      Stand_Pat : Integer;
+      Moves     : Move_Array;
+      Count     : Natural;
+      N_Capt    : Natural := 0;
+      A         : Integer;
+      S         : Integer;
+      Next_Pos  : Position_Type;
+   begin
+      if QDepth = 0 then
+         return Chess.Engine.Eval.Evaluate (Pos);
+      end if;
+
+      Stand_Pat := Chess.Engine.Eval.Evaluate (Pos);
+      if Stand_Pat >= Beta then
+         return Beta;
+      end if;
+
+      -- Collect captures only, then order them by MVV-LVA.
+      Legal_Moves (Pos, Moves, Count);
+      if Count > 0 then
+         for I in 0 .. Count - 1 loop
+            if Is_Capture (Pos, Moves (I)) then
+               Moves (N_Capt) := Moves (I);
+               N_Capt := N_Capt + 1;
+            end if;
+         end loop;
+      end if;
+      Order_Moves (Pos, Moves, N_Capt);
+
+      A := Integer'Max (Alpha, Stand_Pat);
+      if N_Capt > 0 then
+         for I in 0 .. N_Capt - 1 loop
+            Next_Pos := Pos;
+            Apply_Move (Next_Pos, Moves (I));
+            S := -Quiesce (Next_Pos, QDepth - 1, -Beta, -A);
+            if S >= Beta then
+               return Beta;
+            end if;
+            if S > A then
+               A := S;
+            end if;
+         end loop;
+      end if;
+      return A;
+   end Quiesce;
+
+   ---------------------------------------------------------------------------
+   -- Negamax with alpha-beta pruning and transposition table
+   ---------------------------------------------------------------------------
+
+   -- Fail-hard: the returned score is clamped to the (Alpha, Beta)
+   -- window. Mate scores and terminal nodes (mate / stalemate) are not
+   -- stored in the TT.
+   procedure Negamax
+     (TT    : in out TT_Type;
+      Pos   : Position_Type;
+      Depth : Natural;
+      Alpha : Integer;
+      Beta  : Integer;
+      Score : out Integer)
+   is
+      Key      : Unsigned_64;
+      E    : TT_Entry;
+      Found    : Boolean;
+      Moves    : Move_Array;
+      Count    : Natural;
+      Next_Pos : Position_Type;
+      S        : Integer;
+      A        : Integer;
+      Best_Mv  : Move_Type;
+      Has_Best : Boolean;
+      Flag     : TT_Flag;
+   begin
+      if Depth = 0 then
+         Score := Quiesce (Pos, Max_Q_Depth, Alpha, Beta);
+         return;
+      end if;
+
+      Key := Chess.Engine.Zobrist.Hash (Pos);
+      TT_Probe (TT, Key, E, Found);
+
+      -- TT cutoff: only entries searched at sufficient depth can cut.
+      if Found and then E.Depth >= Depth then
+         case E.Flag is
+            when TT_Exact =>
+               Score := E.Score;
+               return;
+            when TT_Lower_Bound =>
+               if E.Score >= Beta then
+                  Score := E.Score;
+                  return;
+               end if;
+            when TT_Upper_Bound =>
+               if E.Score <= Alpha then
+                  Score := E.Score;
+                  return;
+               end if;
+         end case;
+      end if;
+
+      Legal_Moves (Pos, Moves, Count);
+
+      if Count = 0 then
+         -- Terminal node: checkmate or stalemate. Not stored in the TT.
+         if Is_In_Check (Pos, Player_Color (Pos.Side_To_Move)) then
+            -- Checkmated: prefer faster mates (deeper remaining depth
+            -- at the mated node means the mate was found sooner).
+            Score := -Mate_Score - Integer (Depth);
+         else
+            Score := 0;
+         end if;
+         return;
+      end if;
+
+      -- Even an entry too shallow for a cutoff still provides its best
+      -- move for move ordering.
+      if Found and then E.Has_Move then
+         Order_Moves_TT (Pos, E.Best_Move, Moves, Count);
+      else
+         Order_Moves (Pos, Moves, Count);
+      end if;
+
+      A := Alpha;
+      Best_Mv := Null_Move;
+      Has_Best := False;
+
+      for I in 0 .. Count - 1 loop
+         Next_Pos := Pos;
+         Apply_Move (Next_Pos, Moves (I));
+         Negamax (TT, Next_Pos, Depth - 1, -Beta, -A, S);
+         S := -S;
+         if S >= Beta then
+            -- Beta cutoff (fail-hard): the refutation move is stored.
+            A := Beta;
+            Best_Mv := Moves (I);
+            Has_Best := True;
+            exit;
+         end if;
+         if S > A then
+            A := S;
+            Best_Mv := Moves (I);
+            Has_Best := True;
+         end if;
+      end loop;
+
+      Score := A;
+
+      if not Is_Mate_Score (Score) then
+         if Score <= Alpha then
+            Flag := TT_Upper_Bound;
+         elsif Score >= Beta then
+            Flag := TT_Lower_Bound;
+         else
+            Flag := TT_Exact;
+         end if;
+         TT_Store
+           (TT,
+            (Key       => Key,
+             Depth     => Depth,
+             Score     => Score,
+             Flag      => Flag,
+             Best_Move => Best_Mv,
+             Has_Move  => Has_Best));
+      end if;
+   end Negamax;
+
+   ---------------------------------------------------------------------------
+   -- Root search
+   ---------------------------------------------------------------------------
+
+   -- Find the best move at the given depth. A probe hit with an exact
+   -- score at sufficient depth returns the stored best move immediately;
+   -- otherwise all root moves are searched (the first with a full
+   -- window, the rest with the best score so far as the lower bound)
+   -- and the result is stored as an exact entry.
+   procedure Best_Move
+     (TT      : in out TT_Type;
+      Pos     : Position_Type;
+      Depth   : Natural;
+      M       : out Move_Type;
+      Success : out Boolean)
+   is
+      Key       : Unsigned_64;
+      E     : TT_Entry;
+      Found     : Boolean;
+      Moves     : Move_Array;
+      Count     : Natural;
+      Next_Pos  : Position_Type;
+      S         : Integer;
+      Best_Mv   : Move_Type;
+      Best_Score : Integer;
+      A         : Integer;
+      Child_Depth : Natural;
+   begin
+      Child_Depth := (if Depth = 0 then 0 else Depth - 1);
+      Key := Chess.Engine.Zobrist.Hash (Pos);
+      TT_Probe (TT, Key, E, Found);
+
+      if Found
+        and then E.Depth >= Depth
+        and then E.Flag = TT_Exact
+        and then E.Has_Move
+        and then Is_Legal_Move (Pos, E.Best_Move)
+      then
+         M := E.Best_Move;
+         Success := True;
+         return;
+      end if;
+
+      Legal_Moves (Pos, Moves, Count);
+
+      if Count = 0 then
+         M := Null_Move;
+         Success := False;
+         return;
+      end if;
+
+      if Found and then E.Has_Move then
+         Order_Moves_TT (Pos, E.Best_Move, Moves, Count);
+      else
+         Order_Moves (Pos, Moves, Count);
+      end if;
+
+      -- First move: full window.
+      Next_Pos := Pos;
+      Apply_Move (Next_Pos, Moves (0));
+      Negamax (TT, Next_Pos, Child_Depth, -Infinity, Infinity, S);
+      Best_Score := -S;
+      Best_Mv := Moves (0);
+      A := Best_Score;
+
+      -- Remaining moves: searched with the best score so far as alpha.
+      if Count > 1 then
+         for I in 1 .. Count - 1 loop
+            Next_Pos := Pos;
+            Apply_Move (Next_Pos, Moves (I));
+            Negamax (TT, Next_Pos, Child_Depth, -Infinity, -A, S);
+            S := -S;
+            if S > Best_Score then
+               Best_Score := S;
+               Best_Mv := Moves (I);
+            end if;
+            if S > A then
+               A := S;
+            end if;
+         end loop;
+      end if;
+
+      -- The root window is open, so the best score is exact.
+      if not Is_Mate_Score (Best_Score) then
+         TT_Store
+           (TT,
+            (Key       => Key,
+             Depth     => Depth,
+             Score     => Best_Score,
+             Flag      => TT_Exact,
+             Best_Move => Best_Mv,
+             Has_Move  => True));
+      end if;
+
+      M := Best_Mv;
+      Success := True;
+   end Best_Move;
+
+   ---------------------------------------------------------------------------
+   -- Principal variation extraction
+   ---------------------------------------------------------------------------
+
+   -- Walk from the root position, following the stored best move at each
+   -- node. Stops when no TT entry is found, the best move is illegal
+   -- (hash collision guard), or the maximum length is reached.
+   procedure Extract_PV
+     (TT      : TT_Type;
+      Pos     : Position_Type;
+      Max_Len : Natural;
+      PV      : out Move_Array;
+      PV_Len  : out Natural)
+   is
+      P       : Position_Type := Pos;
+      Next    : Position_Type;
+      Key     : Unsigned_64;
+      E   : TT_Entry;
+      Found   : Boolean;
+      N       : Natural := Max_Len;
+      Count   : Natural := 0;
+   begin
+      PV := (others => Null_Move);
+      while N > 0 and then Count < Max_Moves loop
+         Key := Chess.Engine.Zobrist.Hash (P);
+         TT_Probe (TT, Key, E, Found);
+         if not Found
+           or else not E.Has_Move
+           or else not Is_Legal_Move (P, E.Best_Move)
+         then
+            exit;
+         end if;
+         PV (Count) := E.Best_Move;
+         Count := Count + 1;
+         Next := P;
+         Apply_Move (Next, E.Best_Move);
+         P := Next;
+         N := N - 1;
+      end loop;
+      PV_Len := Count;
+   end Extract_PV;
+
+end Chess.Engine.Search;

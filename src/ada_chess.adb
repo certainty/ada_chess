@@ -3,6 +3,7 @@ with Ada.Command_Line;
 with Chess;
 with Chess.Engine;
 with Chess.Engine.Eval;
+with Chess.Engine.Search;
 with Chess.Engine.Zobrist;
 with Chess.Polyglot;
 with Interfaces;
@@ -123,6 +124,49 @@ procedure Ada_Chess is
       Ada.Text_IO.Put_Line ("Eval startpos:" & Integer'Image (Score));
    end Test_Eval;
 
+   procedure Test_Search is
+      TT      : Chess.Engine.Search.TT_Type;
+      M       : Move_Type;
+      OK      : Boolean;
+      PV      : Move_Array;
+      PV_Len  : Natural;
+   begin
+      Chess.Engine.Search.Init_TT (TT);
+      Pos := Start_Position;
+
+      Ada.Text_IO.Put_Line ("Searching depth 3...");
+      Chess.Engine.Search.Best_Move (TT, Pos, 3, M, OK);
+      if OK then
+         Ada.Text_IO.Put_Line ("Best move: "
+           & File_Char (M.Source.File)
+           & Rank_Type'Image (M.Source.Rank)
+           & " -> "
+           & File_Char (M.Target.File)
+           & Rank_Type'Image (M.Target.Rank));
+
+         -- Verify it's a legal move
+         if Is_Legal_Move (Pos, M) then
+            Ada.Text_IO.Put_Line ("Move is legal: OK");
+         else
+            Ada.Text_IO.Put_Line ("Move is legal: FAIL");
+         end if;
+
+         -- Extract PV
+         Chess.Engine.Search.Extract_PV (TT, Pos, 10, PV, PV_Len);
+         Ada.Text_IO.Put_Line ("PV length:" & Natural'Image (PV_Len));
+         for I in 0 .. PV_Len - 1 loop
+            Ada.Text_IO.Put ("  "
+              & File_Char (PV (I).Source.File)
+              & Rank_Type'Image (PV (I).Source.Rank)
+              & File_Char (PV (I).Target.File)
+              & Rank_Type'Image (PV (I).Target.Rank));
+         end loop;
+         Ada.Text_IO.New_Line;
+      else
+         Ada.Text_IO.Put_Line ("No best move found (FAIL)");
+      end if;
+   end Test_Search;
+
    procedure Test_Zobrist is
       H1, H2 : Unsigned_64;
    begin
@@ -166,6 +210,10 @@ begin
      and then Ada.Command_Line.Argument (1) = "--test-promo"
    then
       Test_Promotion;
+   elsif Ada.Command_Line.Argument_Count >= 1
+     and then Ada.Command_Line.Argument (1) = "--test-search"
+   then
+      Test_Search;
    elsif Ada.Command_Line.Argument_Count >= 1
      and then Ada.Command_Line.Argument (1) = "--test-modules"
    then

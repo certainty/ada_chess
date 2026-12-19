@@ -16,7 +16,13 @@ project Ada_Chess is
    end Binder;
 
    package Linker is
-      for Switches ("Ada") use ("-lraylib", "-lm");
+      -- Link raylib statically: -l:libraylib.a forces the static archive
+      -- instead of the shared object. The Ada bindings (libRaylibAda.a)
+      -- are already static per the raylib-ada GPR default.
+      -- System libs required by static raylib on Linux:
+      for Switches ("Ada") use
+        ("-l:libraylib.a", "-lGL", "-lX11", "-lXrandr", "-lXi",
+         "-lXcursor", "-lXinerama", "-lm", "-lpthread", "-ldl", "-lrt");
    end Linker;
 
    package Install is

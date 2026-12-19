@@ -8,12 +8,15 @@
 --
 -- Concerns are separated into sibling packages under the Ui root,
 -- mirroring the Haskell modules (a package spec cannot with its own
--- child in Ada, so Config and Resources live under Ui rather than
--- under Ui.Gui):
---   Ui.Config     -- pure configuration (UI/Gui/Config.hs)
---   Ui.Resources  -- texture/font, auto-loaded and unloaded
---                    (UI/Gui/Resources.hs)
---   Ui.Gui (this unit) -- window lifecycle, game state and main loop
+-- child in Ada, so these live under Ui rather than under Ui.Gui):
+--   Ui.Config      -- pure configuration (UI/Gui/Config.hs)
+--   Ui.Resources   -- texture/font, auto-loaded and unloaded
+--                     (UI/Gui/Resources.hs)
+--   Ui.Board_View  -- view-side board model: piece array + UI state,
+--                     decoupled from engine internals
+--                     (UI/Gui/BoardViewModel.hs)
+--   Ui.Gui (this unit) -- window lifecycle, game state, main loop, and
+--                     the engine-to-view translation (Sync_View)
 ------------------------------------------------------------------------------
 
 with Ui.Config;

@@ -6,14 +6,24 @@
 --   - synchronous engine search (UI pauses briefly during the engine turn)
 --   - no opening book, no PGN/FEN loading from the GUI
 --
--- Structure mirrors the Haskell modules:
---   Ui.Config     -- pure configuration (threaded as the Run_GUI
---                       parameter; nested procedures close over it, the
---                       same role config plays in runGameLoop)
---   Ui.Resources  -- texture/font as a controlled type (declared
---                       object below, closed over by the draw routines)
---   Ui.Gui (here)     -- window lifecycle (controlled Window_Type), game
---                       state (heap-allocated Game_State) and main loop
+-- Structure mirrors the Haskell modules, adapted to the current engine
+-- interface:
+--   Ui.Config      -- pure configuration (Run_GUI parameter, closed over
+--                    by the nested procedures, the role config plays in
+--                    Haskell's runGameLoop)
+--   Ui.Resources   -- texture/font as a controlled type (declared object,
+--                    closed over by the draw routines)
+--   Ui.Board_View  -- view-side board model: piece placement as a plain
+--                    Square_Ref array plus UI state (orientation,
+--                    selection, legal targets, highlights). Depends only
+--                    on the shared Chess domain types, not on engine
+--                    internals.
+--   Ui.Gui (here)  -- window lifecycle (controlled Window_Type), game
+--                    state (heap-allocated Game_State), main loop, and
+--                    Sync_View: the single translation boundary from
+--                    engine Position to view model, run once per move.
+--                    The view renders and reads input from the View_Model
+--                    only; engine internals are never coupled to it.
 ------------------------------------------------------------------------------
 
 with Ada.Finalization;
@@ -24,6 +34,7 @@ with Chess.Engine;
 with Chess.Engine.Search;
 with Chess.Engine.Zobrist;
 with Chess.SAN;
+with Ui.Board_View;
 with Ui.Resources;
 
 package body Ui.Gui is
@@ -31,6 +42,7 @@ package body Ui.Gui is
    use Chess;
    use Chess.Engine;
    use Raylib;
+   use Ui.Board_View;
    use Ui.Config;
 
    package C renames Interfaces.C;
@@ -102,25 +114,37 @@ package body Ui.Gui is
    function Vec (X, Y : Integer) return Vector2 is
      (x => C.C_float (X), y => C.C_float (Y));
 
-   -- Screen position of the top-left corner of a square.
-   -- Light is at the bottom: rank 1 on the bottom row, file A on the left.
+   -- Screen position of the top-left corner of a square, handling
+   -- orientation (ported from squareRect in UI/Gui/Render.hs).
    procedure Square_Position
-     (Cfg : Config_Type;
-      Sq  : Square_Type;
-      X, Y : out Integer)
+     (Cfg    : Config_Type;
+      Orient : Orientation_Type;
+      Sq     : Square_Type;
+      X, Y   : out Integer)
    is
+      Col, Row : Integer;
    begin
-      X := Cfg.Border_Size + File_Type'Pos (Sq.File) * Cfg.Square_Size;
-      Y := Cfg.Border_Size + (8 - Integer (Sq.Rank)) * Cfg.Square_Size;
+      Col := File_Type'Pos (Sq.File);
+      Row := 8 - Integer (Sq.Rank);
+      case Orient is
+         when Light_Bottom => null;
+         when Dark_Bottom  =>
+            Col := 7 - Col;
+            Row := 7 - Row;
+      end case;
+      X := Cfg.Border_Size + Col * Cfg.Square_Size;
+      Y := Cfg.Border_Size + Row * Cfg.Square_Size;
    end Square_Position;
 
-   -- Inverse of Square_Position. Valid is False outside the 8x8 board area.
+   -- Inverse of Square_Position (ported from screenToSquare).
+   -- Valid is False outside the 8x8 board area.
    procedure Screen_To_Square
-     (Cfg   : Config_Type;
-      MX    : C.C_float;
-      MY    : C.C_float;
-      Sq    : out Square_Type;
-      Valid : out Boolean)
+     (Cfg    : Config_Type;
+      Orient : Orientation_Type;
+      MX     : C.C_float;
+      MY     : C.C_float;
+      Sq     : out Square_Type;
+      Valid  : out Boolean)
    is
       BX, BY   : C.C_float;
       Col, Row : Integer;
@@ -136,6 +160,12 @@ package body Ui.Gui is
       else
          Col := Integer (C.C_float'Floor (BX / C.C_float (Cfg.Square_Size)));
          Row := Integer (C.C_float'Floor (BY / C.C_float (Cfg.Square_Size)));
+         case Orient is
+            when Light_Bottom => null;
+            when Dark_Bottom  =>
+               Col := 7 - Col;
+               Row := 7 - Row;
+         end case;
          Sq := (File => File_Type'Val (Col),
                 Rank => Rank_Type (8 - Row));
          Valid := True;
@@ -148,20 +178,15 @@ package body Ui.Gui is
      array (Natural range 0 .. Max_Plies - 1) of SAN_String;
 
    ---------------------------------------------------------------------------
-   -- Game state (heap-allocated: the transposition table is about 2 MB)
+   -- Game state (heap-allocated: the transposition table is about 2 MB).
+   -- Engine state (Pos, Result, TT, move history) and view state (View)
+   -- are separate components; the view model is the only thing the
+   -- rendering and input code reads for board contents.
    ---------------------------------------------------------------------------
 
    type Game_State is record
       Pos           : Position_Type := Start_Position;
-      Selected      : Boolean := False;
-      Selected_Sq   : Square_Type := (File => A, Rank => 1);
-      Targets       : Move_Array;
-      Target_Count  : Natural := 0;
-      Last_Move     : Boolean := False;
-      Last_From     : Square_Type := (File => A, Rank => 1);
-      Last_To       : Square_Type := (File => A, Rank => 1);
-      Check_Valid   : Boolean := False;
-      Check_Sq      : Square_Type := (File => A, Rank => 1);
+      View          : View_Model := (others => <>);
       History       : SAN_History_Array;
       History_Count : Natural := 0;
       Result        : Game_Result_Type := Ongoing;
@@ -169,6 +194,53 @@ package body Ui.Gui is
    end record;
 
    type Game_State_Access is access Game_State;
+
+   ---------------------------------------------------------------------------
+   -- Sync_View: the single translation boundary between engine internals
+   -- and the view. Runs once per move (and once at startup); the view
+   -- only ever reads the resulting View_Model, never the Position.
+   -- Ported from positionToViewModel in UI/Gui/BoardViewModel.hs, using
+   -- the current Get_Square interface.
+   ---------------------------------------------------------------------------
+
+   procedure Sync_View (VM : in out View_Model; Pos : Position_Type) is
+      Sq    : Square_Type;
+      Piece : Piece_Type;
+      Found : Boolean;
+      King  : Square_Type;
+      OK    : Boolean;
+   begin
+      -- Translate the piece placement into the view's square array.
+      for I in Board_Index loop
+         Sq := Index_To_Square (I);
+         Get_Square (Pos, Sq, Piece, Found);
+         if Found then
+            VM.Pieces (I) := (Is_Occupied => True, Piece => Piece);
+         else
+            VM.Pieces (I) := (Is_Occupied => False);
+         end if;
+      end loop;
+
+      -- King in check highlight.
+      VM.Check_Valid := False;
+      if Is_In_Check (Pos, Light) then
+         Find_King_Square (Pos, Light, King, OK);
+         if OK then
+            VM.Check_Valid := True;
+            VM.Check_Sq := King;
+         end if;
+      elsif Is_In_Check (Pos, Dark) then
+         Find_King_Square (Pos, Dark, King, OK);
+         if OK then
+            VM.Check_Valid := True;
+            VM.Check_Sq := King;
+         end if;
+      end if;
+
+      -- Transient UI state resets on every position change.
+      Clear_Selection (VM);
+      VM.Last_Move := False;
+   end Sync_View;
 
    -- Strip the trailing spaces that Move_To_SAN pads its buffer with.
    function Trim_SAN (S : SAN_String) return String is
@@ -228,7 +300,7 @@ package body Ui.Gui is
       Res   : Ui.Resources.Resources_Type;
       State : constant Game_State_Access := new Game_State;
 
-      -- Recompute game result and check highlight after each move.
+      -- Recompute the game result after each move.
       --
       -- Note on repetition: the engine's Threefold_Repetition is a
       -- placeholder that counts zero history slots (Apply_Move records
@@ -238,8 +310,6 @@ package body Ui.Gui is
       -- actual threefold detection is done here against the current
       -- position's hash.
       procedure Update_Status is
-         Sq           : Square_Type;
-         Found        : Boolean;
          Current_Hash : Interfaces.Unsigned_64;
          Repetitions  : Natural := 0;
       begin
@@ -255,47 +325,25 @@ package body Ui.Gui is
          if State.Result = Ongoing and then Repetitions >= 2 then
             State.Result := Draw_Repetition;
          end if;
-
-         State.Check_Valid := False;
-         if Is_In_Check (State.Pos, Light) then
-            Find_King_Square (State.Pos, Light, Sq, Found);
-            if Found then
-               State.Check_Valid := True;
-               State.Check_Sq := Sq;
-            end if;
-         elsif Is_In_Check (State.Pos, Dark) then
-            Find_King_Square (State.Pos, Dark, Sq, Found);
-            if Found then
-               State.Check_Valid := True;
-               State.Check_Sq := Sq;
-            end if;
-         end if;
       end Update_Status;
 
-      procedure Deselect is
-      begin
-         State.Selected := False;
-         State.Target_Count := 0;
-      end Deselect;
-
+      -- Select a square and compute its legal targets. The engine is
+      -- queried once here; the view only stores the resulting target
+      -- squares for display.
       procedure Select_Square (Sq : Square_Type) is
+         Moves : Move_Array;
+         Count : Natural;
       begin
-         State.Selected := True;
-         State.Selected_Sq := Sq;
-         Legal_Moves_From (State.Pos, Sq, State.Targets, State.Target_Count);
+         Legal_Moves_From (State.Pos, Sq, Moves, Count);
+         State.View.Selected := True;
+         State.View.Selected_Sq := Sq;
+         State.View.Target_Squares := [others => False];
+         for I in 0 .. Count - 1 loop
+            State.View.Target_Squares (Square_Index (Moves (I).Target)) := True;
+         end loop;
       end Select_Square;
 
-      function Is_Legal_Target (Sq : Square_Type) return Boolean is
-      begin
-         for I in 0 .. State.Target_Count - 1 loop
-            if State.Targets (I).Target = Sq then
-               return True;
-            end if;
-         end loop;
-         return False;
-      end Is_Legal_Target;
-
-      -- Find the move From->To among the current legal targets.
+      -- Materialize the move From->To from the engine, once per click.
       -- When several moves share a target (promotions), prefer the queen.
       procedure Find_Move
         (From  : Square_Type;
@@ -303,24 +351,26 @@ package body Ui.Gui is
          M     : out Move_Type;
          Found : out Boolean)
       is
+         Moves : Move_Array;
+         Count : Natural;
       begin
+         Legal_Moves_From (State.Pos, From, Moves, Count);
          M := Mk_Move (From, To);
          Found := False;
-         for I in 0 .. State.Target_Count - 1 loop
-            if State.Targets (I).Source = From
-              and then State.Targets (I).Target = To
-            then
+         for I in 0 .. Count - 1 loop
+            if Moves (I).Target = To then
                if not Found
-                 or else State.Targets (I).Promotion = Promote_To_Queen
+                 or else Moves (I).Promotion = Promote_To_Queen
                then
-                  M := State.Targets (I);
+                  M := Moves (I);
                   Found := True;
                end if;
             end if;
          end loop;
       end Find_Move;
 
-      -- Apply a legal move, record its SAN, and refresh derived state.
+      -- Apply a legal move, record its SAN, re-sync the view, and refresh
+      -- derived state.
       procedure Apply_And_Record (M : Move_Type) is
          SAN_Buf   : SAN_String;
          Pre_Hash  : Interfaces.Unsigned_64;
@@ -341,21 +391,23 @@ package body Ui.Gui is
             State.History (State.History_Count) := SAN_Buf;
             State.History_Count := State.History_Count + 1;
          end if;
-         State.Last_Move := True;
-         State.Last_From := M.Source;
-         State.Last_To := M.Target;
-         Deselect;
+         -- Re-translate the view from the new position, then record the
+         -- last move for highlighting (applyFullMove in UI/Gui.hs).
+         Sync_View (State.View, State.Pos);
+         State.View.Last_Move := True;
+         State.View.Last_From := M.Source;
+         State.View.Last_To := M.Target;
          Update_Status;
       end Apply_And_Record;
 
       -- Click-to-move input (ported from handleInput in UI/Gui.hs,
-      -- without the drag-and-drop part).
+      -- without the drag-and-drop part). Board contents are read from
+      -- the view model; the engine is only consulted to materialize moves.
       procedure Handle_Input is
          Mouse : Vector2;
          Sq    : Square_Type;
          Valid : Boolean;
-         Piece : Piece_Type;
-         Found : Boolean;
+         Slot  : Square_Ref;
          M     : Move_Type;
          OK    : Boolean;
       begin
@@ -370,19 +422,20 @@ package body Ui.Gui is
          end if;
 
          Mouse := GetMousePosition;
-         Screen_To_Square (Cfg, Mouse.x, Mouse.y, Sq, Valid);
+         Screen_To_Square
+           (Cfg, State.View.Orientation, Mouse.x, Mouse.y, Sq, Valid);
          if not Valid then
-            Deselect;
+            Clear_Selection (State.View);
             return;
          end if;
 
-         if State.Selected and then Sq = State.Selected_Sq then
-            Deselect;  -- clicking the selected square toggles it off
+         if State.View.Selected and then Sq = State.View.Selected_Sq then
+            Clear_Selection (State.View);  -- toggle off
             return;
          end if;
 
-         if State.Selected and then Is_Legal_Target (Sq) then
-            Find_Move (State.Selected_Sq, Sq, M, OK);
+         if State.View.Selected and then Is_Target (State.View, Sq) then
+            Find_Move (State.View.Selected_Sq, Sq, M, OK);
             if OK then
                Apply_And_Record (M);
             end if;
@@ -390,14 +443,14 @@ package body Ui.Gui is
          end if;
 
          -- Otherwise select the clicked piece if it belongs to the side
-         -- to move, or deselect.
-         Get_Square (State.Pos, Sq, Piece, Found);
-         if Found
-           and then Piece.Color = Player_Color (State.Pos.Side_To_Move)
+         -- to move (read from the view model), or deselect.
+         Slot := Slot_At (State.View, Sq);
+         if Slot.Is_Occupied
+           and then Slot.Piece.Color = Player_Color (State.Pos.Side_To_Move)
          then
             Select_Square (Sq);
          else
-            Deselect;
+            Clear_Selection (State.View);
          end if;
       end Handle_Input;
 
@@ -437,11 +490,11 @@ package body Ui.Gui is
          DrawTexturePro (Res.Sheet, Src, Dest, Vec (0, 0), 0.0, WHITE);
       end Draw_Piece_At;
 
+      -- Draw all 64 squares from the view model: no engine queries here.
       procedure Draw_Board is
          X, Y  : Integer;
          Sq    : Square_Type;
-         Piece : Piece_Type;
-         Found : Boolean;
+         Slot  : Square_Ref;
          R     : Rectangle;
          CX    : C.C_float;
          CY    : C.C_float;
@@ -450,7 +503,7 @@ package body Ui.Gui is
             for Fil in 0 .. 7 loop
                Sq := (File => File_Type'Val (Fil),
                       Rank => Rank_Type (Rnk));
-               Square_Position (Cfg, Sq, X, Y);
+               Square_Position (Cfg, State.View.Orientation, Sq, X, Y);
                R := Rect (X, Y, Cfg.Square_Size, Cfg.Square_Size);
 
                if Square_Color (Sq) = Dark then
@@ -460,32 +513,33 @@ package body Ui.Gui is
                end if;
 
                -- last move highlight (source + target squares)
-               if State.Last_Move
-                 and then (Sq = State.Last_From or else Sq = State.Last_To)
+               if State.View.Last_Move
+                 and then (Sq = State.View.Last_From
+                           or else Sq = State.View.Last_To)
                then
                   DrawRectangleRec (R, Last_Move_Tint);
                end if;
 
                -- selected square highlight
-               if State.Selected and then Sq = State.Selected_Sq then
+               if State.View.Selected and then Sq = State.View.Selected_Sq then
                   DrawRectangleRec (R, Selected_Tint);
                end if;
 
                -- king in check highlight
-               if State.Check_Valid and then Sq = State.Check_Sq then
+               if State.View.Check_Valid and then Sq = State.View.Check_Sq then
                   DrawRectangleRec (R, Check_Tint);
                end if;
 
-               Get_Square (State.Pos, Sq, Piece, Found);
+               Slot := Slot_At (State.View, Sq);
 
                -- legal target indicator (lichess-style dot or ring)
-               if State.Selected
-                 and then Sq /= State.Selected_Sq
-                 and then Is_Legal_Target (Sq)
+               if State.View.Selected
+                 and then Sq /= State.View.Selected_Sq
+                 and then Is_Target (State.View, Sq)
                then
                   CX := C.C_float (X) + C.C_float (Cfg.Square_Size) / 2.0;
                   CY := C.C_float (Y) + C.C_float (Cfg.Square_Size) / 2.0;
-                  if Found then
+                  if Slot.Is_Occupied then
                      -- capture: ring around the square edge
                      DrawRing
                        ((x => CX, y => CY),
@@ -501,19 +555,25 @@ package body Ui.Gui is
                   end if;
                end if;
 
-               if Found then
-                  Draw_Piece_At (X, Y, Piece);
+               if Slot.Is_Occupied then
+                  Draw_Piece_At (X, Y, Slot.Piece);
                end if;
             end loop;
          end loop;
       end Draw_Board;
 
-      -- Rank numbers on the left strip, file letters on the bottom strip.
+      -- Rank numbers on the left strip, file letters on the bottom strip,
+      -- following the board orientation (borderRankRect/borderFileRect).
       procedure Draw_Borders is
-         X, Y : Integer;
+         X, Y     : Integer;
+         Col, Row : Integer;
       begin
          for Rnk in 1 .. 8 loop
-            Y := Cfg.Border_Size + (8 - Rnk) * Cfg.Square_Size;
+            case State.View.Orientation is
+               when Light_Bottom => Row := 8 - Rnk;
+               when Dark_Bottom  => Row := Rnk - 1;
+            end case;
+            Y := Cfg.Border_Size + Row * Cfg.Square_Size;
             DrawText
               ([1 => Character'Val (Character'Pos ('0') + Rnk)],
                C.int ((Cfg.Border_Size - 20) / 2),
@@ -521,7 +581,11 @@ package body Ui.Gui is
                20, BLACK);
          end loop;
          for Fil in File_Type loop
-            X := Cfg.Border_Size + File_Type'Pos (Fil) * Cfg.Square_Size;
+            case State.View.Orientation is
+               when Light_Bottom => Col := File_Type'Pos (Fil);
+               when Dark_Bottom  => Col := 7 - File_Type'Pos (Fil);
+            end case;
+            X := Cfg.Border_Size + Col * Cfg.Square_Size;
             DrawText
               ([1 => File_Char (Fil)],
                C.int (X + (Cfg.Square_Size - 20) / 2),
@@ -610,6 +674,7 @@ package body Ui.Gui is
 
    begin
       Chess.Engine.Search.Init_TT (State.TT);
+      Sync_View (State.View, State.Pos);
       Update_Status;
 
       -- Without a ready window there is nothing to show; skip the loop

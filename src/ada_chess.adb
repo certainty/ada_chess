@@ -6,6 +6,7 @@ with Chess.Engine.Eval;
 with Chess.Engine.Search;
 with Chess.Engine.Zobrist;
 with Chess.Polyglot;
+with Chess.UCI;
 with Interfaces;
 
 procedure Ada_Chess is
@@ -203,6 +204,10 @@ begin
    Initialize;
 
    if Ada.Command_Line.Argument_Count >= 1
+     and then Ada.Command_Line.Argument (1) = "--uci"
+   then
+      Chess.UCI.Run_UCI;
+   elsif Ada.Command_Line.Argument_Count >= 1
      and then Ada.Command_Line.Argument (1) = "--test-ep"
    then
       Test_En_Passant;

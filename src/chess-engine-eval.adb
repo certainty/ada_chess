@@ -120,8 +120,12 @@ is
 
    -- King squares that count as "castled" for the positional bonus:
    -- C1 and G1 for Light, C8 and G8 for Dark.
-   Castled_Mask_Light : constant Bitboard := 16#0000_0000_0000_0044#;
-   Castled_Mask_Dark  : constant Bitboard := 16#5000_0000_0000_0000#;
+   Castled_Mask_Light : constant Bitboard :=
+     Square_To_Bit ((File => C, Rank => 1))
+     or Square_To_Bit ((File => G, Rank => 1));
+   Castled_Mask_Dark  : constant Bitboard :=
+     Square_To_Bit ((File => C, Rank => 8))
+     or Square_To_Bit ((File => G, Rank => 8));
 
    ---------------------------------------------------------------------------
    -- Helpers

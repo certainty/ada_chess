@@ -1,0 +1,465 @@
+------------------------------------------------------------------------------
+-- UCI (Universal Chess Interface) protocol mode.
+-- Ported from Haskell app/Chess/UCI.hs, simplified to synchronous search
+-- (no worker threads): a go command blocks until bestmove is printed.
+------------------------------------------------------------------------------
+
+with Ada.Text_IO;
+with Ada.Strings;
+with Ada.Strings.Fixed;
+with Chess.Engine.Search;
+with Chess.Engine.Zobrist;
+with Chess.FEN;
+with Chess.SAN;
+
+package body Chess.UCI is
+
+   use Ada.Text_IO;
+
+   package ASF renames Ada.Strings.Fixed;
+
+   Max_Line_Len  : constant := 4096;
+   Max_FEN_Len   : constant := 256;
+   Max_Info_Len  : constant := 2048;
+   Max_PV_Len    : constant := 64;
+   Default_Depth : constant := 5;
+   Max_Depth     : constant := 99;
+
+   ---------------------------------------------------------------------------
+   -- Square conversion
+   ---------------------------------------------------------------------------
+
+   -- Render a square in UCI coordinates (e.g. "e4"). Exactly 2 characters.
+   function Square_To_UCI (Sq : Square_Type) return String is
+     (Chess.SAN.Square_To_String (Sq));
+
+   -- Parse a square in UCI coordinates (e.g. "e4").
+   procedure UCI_To_Square
+     (S       : String;
+      Sq      : out Square_Type;
+      Success : out Boolean)
+   is
+      F     : File_Type;
+      F_OK  : Boolean;
+      R     : Integer;
+   begin
+      Sq := (File => A, Rank => 1);
+      Success := False;
+      if S'Length /= 2 then
+         return;
+      end if;
+      Char_To_File (S (S'First), F, F_OK);
+      if not F_OK then
+         return;
+      end if;
+      R := Character'Pos (S (S'First + 1)) - Character'Pos ('0');
+      if R < 1 or else R > 8 then
+         return;
+      end if;
+      Sq := (File => F, Rank => Rank_Type (R));
+      Success := True;
+   end UCI_To_Square;
+
+   ---------------------------------------------------------------------------
+   -- Promotion suffix
+   ---------------------------------------------------------------------------
+
+   function Promotion_To_Char (P : Promotion_Type) return Character is
+     (case P is
+         when No_Promotion      => ' ',
+         when Promote_To_Queen  => 'q',
+         when Promote_To_Rook   => 'r',
+         when Promote_To_Bishop => 'b',
+         when Promote_To_Knight => 'n');
+
+   procedure Char_To_Promotion
+     (C       : Character;
+      P       : out Promotion_Type;
+      Success : out Boolean)
+   is
+   begin
+      Success := True;
+      case C is
+         when 'q'     => P := Promote_To_Queen;
+         when 'r'     => P := Promote_To_Rook;
+         when 'b'     => P := Promote_To_Bishop;
+         when 'n'     => P := Promote_To_Knight;
+         when others  =>
+            P := No_Promotion;
+            Success := False;
+      end case;
+   end Char_To_Promotion;
+
+   ---------------------------------------------------------------------------
+   -- Move conversion (public)
+   ---------------------------------------------------------------------------
+
+   procedure Move_To_UCI (M : Move_Type; Result : out String; Len : out Natural) is
+      From_S : constant String := Square_To_UCI (M.Source);
+      To_S   : constant String := Square_To_UCI (M.Target);
+   begin
+      Result := (others => ' ');
+      Result (Result'First .. Result'First + 1) := From_S;
+      Result (Result'First + 2 .. Result'First + 3) := To_S;
+      Len := 4;
+      if M.Promotion /= No_Promotion then
+         Result (Result'First + 4) := Promotion_To_Char (M.Promotion);
+         Len := 5;
+      end if;
+   end Move_To_UCI;
+
+   procedure UCI_To_Move
+     (S       : String;
+      M       : out Move_Type;
+      Success : out Boolean)
+   is
+      From_Sq : Square_Type;
+      To_Sq   : Square_Type;
+      Prom    : Promotion_Type;
+      OK_From : Boolean;
+      OK_To   : Boolean;
+      OK_Prom : Boolean;
+   begin
+      M := (Source => (File => A, Rank => 1),
+            Target => (File => A, Rank => 1),
+            Promotion => No_Promotion);
+      Success := False;
+      if S'Length /= 4 and then S'Length /= 5 then
+         return;
+      end if;
+      UCI_To_Square (S (S'First .. S'First + 1), From_Sq, OK_From);
+      UCI_To_Square (S (S'First + 2 .. S'First + 3), To_Sq, OK_To);
+      if not (OK_From and then OK_To) then
+         return;
+      end if;
+      if S'Length = 4 then
+         M := Mk_Move (From_Sq, To_Sq);
+         Success := True;
+      else
+         Char_To_Promotion (S (S'First + 4), Prom, OK_Prom);
+         if OK_Prom then
+            M := (Source => From_Sq, Target => To_Sq, Promotion => Prom);
+            Success := True;
+         end if;
+      end if;
+   end UCI_To_Move;
+
+   ---------------------------------------------------------------------------
+   -- Position-aware move rendering
+   ---------------------------------------------------------------------------
+
+   -- Render a move in UCI notation given the position BEFORE the move.
+   -- The engine auto-promotes a pawn reaching the back rank to a queen
+   -- when the move carries no explicit promotion piece, so such a move
+   -- is rendered with the queen suffix (as the Haskell moveToUCIIn).
+   procedure Move_To_UCI_In
+     (Pos    : Position_Type;
+      M      : Move_Type;
+      Result : out String;
+      Len    : out Natural)
+   is
+      Piece : Piece_Type;
+      Found : Boolean;
+   begin
+      Move_To_UCI (M, Result, Len);
+      if M.Promotion = No_Promotion then
+         Get_Square (Pos, M.Source, Piece, Found);
+         if Found
+           and then Piece.Kind = Pawn
+           and then ((Piece.Color = Light and then M.Target.Rank = 8)
+                     or else (Piece.Color = Dark and then M.Target.Rank = 1))
+         then
+            Result (Result'First + 4) := 'q';
+            Len := 5;
+         end if;
+      end if;
+   end Move_To_UCI_In;
+
+   ---------------------------------------------------------------------------
+   -- Tokenizer: successive whitespace-separated words of a command line
+   ---------------------------------------------------------------------------
+
+   procedure Next_Token
+     (S         : String;
+      From      : in out Natural;
+      Tok_First : out Natural;
+      Tok_Last  : out Natural;
+      Found     : out Boolean)
+   is
+      I : Natural := From;
+   begin
+      while I <= S'Last and then S (I) = ' ' loop
+         I := I + 1;
+      end loop;
+      if I > S'Last then
+         From := I;
+         Tok_First := 0;
+         Tok_Last := 0;
+         Found := False;
+         return;
+      end if;
+      Tok_First := I;
+      while I <= S'Last and then S (I) /= ' ' loop
+         I := I + 1;
+      end loop;
+      Tok_Last := I - 1;
+      From := I;
+      Found := True;
+   end Next_Token;
+
+   ---------------------------------------------------------------------------
+   -- position command
+   ---------------------------------------------------------------------------
+
+   -- Handle the body of a "position" command (everything after the
+   -- "position" keyword). On a malformed command the current position
+   -- is kept, as in the Haskell parsePositionCmd. Moves are applied
+   -- until the first one that does not parse or is not legal.
+   procedure Handle_Position
+     (S   : String;
+      From : Natural;
+      Pos : in out Position_Type)
+   is
+      I         : Natural := From;
+      TF, TL    : Natural;
+      Found     : Boolean;
+      Base_OK   : Boolean := False;
+      Moves_Seen : Boolean := False;
+      New_Pos   : Position_Type;
+   begin
+      Next_Token (S, I, TF, TL, Found);
+      if not Found then
+         return;
+      end if;
+
+      if S (TF .. TL) = "startpos" then
+         New_Pos := Start_Position;
+         Base_OK := True;
+         Next_Token (S, I, TF, TL, Found);
+         if Found and then S (TF .. TL) = "moves" then
+            Moves_Seen := True;
+         end if;
+      elsif S (TF .. TL) = "fen" then
+         declare
+            Fen_Buf : String (1 .. Max_FEN_Len);
+            Fen_Len : Natural := 0;
+            Tok_Len : Natural;
+         begin
+            loop
+               Next_Token (S, I, TF, TL, Found);
+               exit when not Found;
+               if S (TF .. TL) = "moves" then
+                  Moves_Seen := True;
+                  exit;
+               end if;
+               Tok_Len := TL - TF + 1;
+               exit when Fen_Len + Tok_Len + 1 > Max_FEN_Len;
+               if Fen_Len > 0 then
+                  Fen_Len := Fen_Len + 1;
+                  Fen_Buf (Fen_Len) := ' ';
+               end if;
+               Fen_Buf (Fen_Len + 1 .. Fen_Len + Tok_Len) := S (TF .. TL);
+               Fen_Len := Fen_Len + Tok_Len;
+            end loop;
+            if Fen_Len > 0 then
+               Chess.FEN.Parse (Fen_Buf (1 .. Fen_Len), New_Pos, Base_OK);
+            end if;
+         end;
+      else
+         -- Malformed: keep the current position.
+         return;
+      end if;
+
+      if not Base_OK then
+         return;
+      end if;
+      Pos := New_Pos;
+
+      if Moves_Seen then
+         loop
+            Next_Token (S, I, TF, TL, Found);
+            exit when not Found;
+            declare
+               M  : Move_Type;
+               OK : Boolean;
+            begin
+               UCI_To_Move (S (TF .. TL), M, OK);
+               exit when not OK;
+               exit when not Is_Legal_Move (Pos, M);
+               Apply_Move (Pos, M);
+            end;
+         end loop;
+      end if;
+   end Handle_Position;
+
+   ---------------------------------------------------------------------------
+   -- go command
+   ---------------------------------------------------------------------------
+
+   -- Trimmed image of an integer (no leading space).
+   function Img (N : Integer) return String is
+     (ASF.Trim (Integer'Image (N), Ada.Strings.Both));
+
+   -- Handle a "go" command synchronously: parse the depth (default
+   -- Default_Depth; movetime/infinite/wtime/btime are accepted but
+   -- ignored), run Best_Move, print an info line and bestmove.
+   procedure Handle_Go
+     (S   : String;
+      From : Natural;
+      Pos : Position_Type;
+      TT  : in out Chess.Engine.Search.TT_Type)
+   is
+      use Chess.Engine.Search;
+
+      I      : Natural := From;
+      TF, TL : Natural;
+      Found  : Boolean;
+      Depth  : Natural := Default_Depth;
+   begin
+      -- Scan options; only "depth N" is honored.
+      loop
+         Next_Token (S, I, TF, TL, Found);
+         exit when not Found;
+         if S (TF .. TL) = "depth" then
+            Next_Token (S, I, TF, TL, Found);
+            if Found then
+               declare
+                  V : Integer;
+               begin
+                  V := Integer'Value (S (TF .. TL));
+                  if V > 0 then
+                     Depth := Natural'Min (Natural (V), Max_Depth);
+                  end if;
+               exception
+                  when others =>
+                     null;  -- keep Default_Depth
+               end;
+            end if;
+            exit;
+         end if;
+      end loop;
+
+      declare
+         M       : Move_Type;
+         OK      : Boolean;
+         E       : TT_Entry;
+         TFound  : Boolean;
+         PV      : Move_Array;
+         PV_Len  : Natural;
+         Buf     : String (1 .. 8);
+         BLen    : Natural;
+         Info    : String (1 .. Max_Info_Len);
+         Info_Len : Natural := 0;
+         Walk    : Position_Type;
+
+         procedure Append (T : String) is
+         begin
+            Info (Info_Len + 1 .. Info_Len + T'Length) := T;
+            Info_Len := Info_Len + T'Length;
+         end Append;
+      begin
+         Best_Move (TT, Pos, Depth, M, OK);
+         if not OK then
+            Put_Line ("bestmove 0000");
+            return;
+         end if;
+
+         -- Optional info line: root score read back from the TT
+         -- (root entries are stored as exact scores; mate scores are
+         -- not stored, so no score is printed for them), plus the PV.
+         Info := (others => ' ');
+         Append ("info depth " & Img (Integer (Depth)));
+         TT_Probe (TT, Chess.Engine.Zobrist.Hash (Pos), E, TFound);
+         if TFound and then E.Depth >= Depth then
+            Append (" score cp " & Img (E.Score));
+         end if;
+         Extract_PV (TT, Pos, Max_PV_Len, PV, PV_Len);
+         if PV_Len > 0 then
+            Append (" pv");
+            Walk := Pos;
+            for J in 0 .. PV_Len - 1 loop
+               Move_To_UCI_In (Walk, PV (J), Buf, BLen);
+               Append (" " & Buf (1 .. BLen));
+               Apply_Move (Walk, PV (J));
+            end loop;
+         end if;
+         Put_Line (Info (1 .. Info_Len));
+
+         Move_To_UCI_In (Pos, M, Buf, BLen);
+         Put_Line ("bestmove " & Buf (1 .. BLen));
+      end;
+   end Handle_Go;
+
+   ---------------------------------------------------------------------------
+   -- Protocol loop
+   ---------------------------------------------------------------------------
+
+   procedure Run_UCI is
+      Pos  : Position_Type := Start_Position;
+      TT   : Chess.Engine.Search.TT_Type;
+      Line : String (1 .. Max_Line_Len);
+      Len  : Natural;
+      I    : Natural;
+      TF, TL : Natural;
+      Found : Boolean;
+      Done : Boolean := False;
+   begin
+      Initialize;
+      Chess.Engine.Search.Init_TT (TT);
+
+      while not Done loop
+         begin
+            Get_Line (Line, Len);
+         exception
+            when End_Error =>
+               -- stdin closed: exit like "quit".
+               exit;
+         end;
+
+         -- Trim trailing spaces, tabs and carriage returns.
+         while Len > 0
+           and then (Line (Len) = ' '
+                     or else Line (Len) = ASCII.HT
+                     or else Line (Len) = ASCII.CR)
+         loop
+            Len := Len - 1;
+         end loop;
+
+         if Len > 0 then
+            I := 1;
+            Next_Token (Line (1 .. Len), I, TF, TL, Found);
+            if Found then
+               declare
+                  Cmd : constant String := Line (TF .. TL);
+               begin
+                  if Cmd = "uci" then
+                     Put_Line ("id name ada-chess 0.1");
+                     Put_Line ("id author david");
+                     Put_Line ("uciok");
+                  elsif Cmd = "isready" then
+                     Put_Line ("readyok");
+                  elsif Cmd = "ucinewgame" then
+                     Pos := Start_Position;
+                     Chess.Engine.Search.Init_TT (TT);
+                  elsif Cmd = "position" then
+                     Handle_Position (Line (1 .. Len), I, Pos);
+                  elsif Cmd = "go" then
+                     Handle_Go (Line (1 .. Len), I, Pos, TT);
+                  elsif Cmd = "quit" then
+                     Done := True;
+                  else
+                     -- "stop" (no-op: search is synchronous) and
+                     -- unknown commands (e.g. setoption) are ignored.
+                     null;
+                  end if;
+               end;
+            end if;
+         end if;
+
+         -- Make sure the GUI sees each response immediately, even
+         -- when stdout is a pipe.
+         Flush;
+      end loop;
+   end Run_UCI;
+
+end Chess.UCI;

@@ -9,8 +9,8 @@ is
       Result : out Square_Type;
       Valid  : out Boolean)
    is
-      New_File_Idx : Integer := File_Type'Pos (S.File) + DF;
-      New_Rank     : Integer := Natural (S.Rank) + DR;
+      New_File_Idx : constant Integer := File_Type'Pos (S.File) + DF;
+      New_Rank     : constant Integer := Natural (S.Rank) + DR;
    begin
       Result := S;
       Valid := False;

@@ -11,7 +11,6 @@
 -- Fixed-size buffers only (no heap allocation), SPARK_Mode => On.
 ------------------------------------------------------------------------------
 
-with Chess;
 with Chess.Engine;
 with Chess.SAN;
 

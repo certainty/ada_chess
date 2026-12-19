@@ -18,13 +18,9 @@
 -- is kept across go commands within a game; only ucinewgame clears it.
 ------------------------------------------------------------------------------
 
-with Chess;
-with Chess.Engine;
-
 package Chess.UCI
    with SPARK_Mode => Off  -- Uses text I/O, not SPARK-compatible
 is
-   use Chess.Engine;
 
    -- Render a move in UCI long algebraic notation (e.g. "e2e4", "e7e8q").
    -- Result must be at least 5 characters; unused characters are set to

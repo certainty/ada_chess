@@ -4,9 +4,6 @@
 -- Ported from Haskell Chess.Engine (evaluate and its helpers).
 ------------------------------------------------------------------------------
 
-with Chess;
-with Chess.Engine;
-
 package Chess.Engine.Eval
    with SPARK_Mode => On
 is

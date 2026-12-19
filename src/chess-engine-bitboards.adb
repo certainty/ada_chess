@@ -158,25 +158,25 @@ is
 
    -- Knight movement offsets.
    Knight_Offsets : constant array (Natural range 0 .. 7) of Delta_Type :=
-     (0 => (DF =>  1, DR =>  2),
+     [0 => (DF =>  1, DR =>  2),
       1 => (DF =>  2, DR =>  1),
       2 => (DF =>  2, DR => -1),
       3 => (DF =>  1, DR => -2),
       4 => (DF => -1, DR => -2),
       5 => (DF => -2, DR => -1),
       6 => (DF => -2, DR =>  1),
-      7 => (DF => -1, DR =>  2));
+      7 => (DF => -1, DR =>  2)];
 
    -- King movement offsets (all 8 adjacent squares).
    King_Offsets : constant array (Natural range 0 .. 7) of Delta_Type :=
-     (0 => (DF =>  1, DR =>  1),
+     [0 => (DF =>  1, DR =>  1),
       1 => (DF =>  1, DR =>  0),
       2 => (DF =>  1, DR => -1),
       3 => (DF =>  0, DR =>  1),
       4 => (DF =>  0, DR => -1),
       5 => (DF => -1, DR =>  1),
       6 => (DF => -1, DR =>  0),
-      7 => (DF => -1, DR => -1));
+      7 => (DF => -1, DR => -1)];
 
    type Delta_List is array (Natural range <>) of Delta_Type;
 
@@ -275,9 +275,9 @@ is
 
    procedure Initialize_Tables is
       Pawn_Light_Offsets : constant array (Natural range 0 .. 1) of Delta_Type :=
-        (0 => (DF => -1, DR => 1), 1 => (DF => 1, DR => 1));
+        [0 => (DF => -1, DR => 1), 1 => (DF => 1, DR => 1)];
       Pawn_Dark_Offsets  : constant array (Natural range 0 .. 1) of Delta_Type :=
-        (0 => (DF => -1, DR => -1), 1 => (DF => 1, DR => -1));
+        [0 => (DF => -1, DR => -1), 1 => (DF => 1, DR => -1)];
    begin
       if Tables_Initialized then
          return;

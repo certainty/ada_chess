@@ -251,8 +251,8 @@ is
          return R;
       end BE_Word;
    begin
-      Book := (Entries => (others =>
-                 (Key => 0, Raw_Move => 0, Weight => 0, Learn => 0)),
+      Book := (Entries => [others =>
+                 (Key => 0, Raw_Move => 0, Weight => 0, Learn => 0)],
               Count   => 0,
               Valid   => False);
       Success := False;

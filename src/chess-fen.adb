@@ -27,7 +27,7 @@ is
       L := (if Msg'Length < Max_Error_Length
             then Msg'Length
             else Max_Error_Length);
-      Error_Buf := (others => ' ');
+      Error_Buf := [others => ' '];
       if L > 0 then
          Error_Buf (1 .. L) := Msg (Msg'First .. Msg'First + L - 1);
       end if;
@@ -50,7 +50,7 @@ is
    end record;
 
    Empty_Field : constant Field_Type :=
-     (Data => (others => ' '), Len => 0);
+     (Data => [others => ' '], Len => 0);
 
    type Field_List is array (1 .. Max_Fields) of Field_Type;
 
@@ -70,7 +70,7 @@ is
       Start : Natural;
       Len   : Natural;
    begin
-      Fields   := (others => Empty_Field);
+      Fields   := [others => Empty_Field];
       Count    := 0;
       Too_Long := False;
 
@@ -274,8 +274,8 @@ is
       Piece_OK   : Boolean;
       Skip       : Natural;
    begin
-      Pieces  := (others => (Sq    => (File => A, Rank => 1),
-                             Piece => WHT (Pawn)));
+      Pieces  := [others => (Sq    => (File => A, Rank => 1),
+                             Piece => WHT (Pawn))];
       Count   := 0;
       Success := True;
 

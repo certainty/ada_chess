@@ -28,7 +28,7 @@ is
       En_Passant_Target => (File => A, Rank => 1),
       Occupied         => 0,
       Halfmove_Clock   => 0,
-      History          => (others => 0),
+      History          => [others => 0],
       History_Count    => 0);
 
    function Start_Position return Position_Type is
@@ -563,9 +563,9 @@ is
       Idx     : Natural;
       To_Sq   : Square_Type;
    begin
-      Targets := (others => (Source => (File => A, Rank => 1),
+      Targets := [others => (Source => (File => A, Rank => 1),
                               Target => (File => A, Rank => 1),
-                              Promotion => No_Promotion));
+                              Promotion => No_Promotion)];
       Count := 0;
 
       Get_Square (Pos, From, Piece, Found);
@@ -635,9 +635,9 @@ is
       To_Sq  : Square_Type;
       From_Sq : Square_Type;
    begin
-      Moves := (others => (Source => (File => A, Rank => 1),
+      Moves := [others => (Source => (File => A, Rank => 1),
                             Target => (File => A, Rank => 1),
-                            Promotion => No_Promotion));
+                            Promotion => No_Promotion)];
       Count := 0;
 
       for From_Idx in 0 .. 63 loop

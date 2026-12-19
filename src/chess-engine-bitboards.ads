@@ -16,9 +16,6 @@ is
    -- Bitboard type is defined in the parent package Chess.Engine.
    subtype Bitboard is Chess.Engine.Bitboard;
 
-   use type Interfaces.Unsigned_64;
-   use type Interfaces.Unsigned_64;
-
    Empty_BB : constant Bitboard := 0;
    Full_BB  : constant Bitboard := 16#FFFF_FFFF_FFFF_FFFF#;
 
@@ -89,9 +86,9 @@ is
 
    type Direction_List is array (Natural range <>) of Direction_Index;
 
-   Bishop_Directions : constant Direction_List (0 .. 3) := (0, 1, 2, 3);
-   Rook_Directions   : constant Direction_List (0 .. 3) := (4, 5, 6, 7);
-   All_Directions    : constant Direction_List (0 .. 7) := (0, 1, 2, 3, 4, 5, 6, 7);
+   Bishop_Directions : constant Direction_List (0 .. 3) := [0, 1, 2, 3];
+   Rook_Directions   : constant Direction_List (0 .. 3) := [4, 5, 6, 7];
+   All_Directions    : constant Direction_List (0 .. 7) := [0, 1, 2, 3, 4, 5, 6, 7];
 
    -- Ray from square Idx in direction D: all squares along that ray
    -- (excluding Idx itself), out to the board edge.
@@ -164,14 +161,14 @@ private
    end record;
 
    Dir_Deltas : constant array (Direction_Index) of Delta_Type :=
-     (0 => (DF =>  1, DR =>  1),   -- NE diagonal
+     [0 => (DF =>  1, DR =>  1),   -- NE diagonal
       1 => (DF =>  1, DR => -1),   -- SE diagonal
       2 => (DF => -1, DR =>  1),   -- NW diagonal
       3 => (DF => -1, DR => -1),   -- SW diagonal
       4 => (DF =>  1, DR =>  0),   -- E orthogonal
       5 => (DF => -1, DR =>  0),   -- W orthogonal
       6 => (DF =>  0, DR =>  1),   -- N orthogonal
-      7 => (DF =>  0, DR => -1));  -- S orthogonal
+      7 => (DF =>  0, DR => -1)];  -- S orthogonal
 
    -- Precomputed tables (built by Initialize_Tables).
    Knight_Table      : Attack_Table;

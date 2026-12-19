@@ -11,6 +11,7 @@ with Chess.Engine;
 with Chess.Engine.Search;
 with Chess.Engine.Zobrist;
 with Chess.FEN;
+with Chess.Polyglot;
 with Chess.SAN;
 
 package body Chess.UCI is
@@ -304,12 +305,16 @@ package body Chess.UCI is
 
    -- Handle a "go" command synchronously: parse the depth (default
    -- Default_Depth; movetime/infinite/wtime/btime are accepted but
-   -- ignored), run Best_Move, print an info line and bestmove.
+   -- ignored). When a book is loaded and enabled, the book is checked
+   -- first; a legal book move is played immediately without searching.
+   -- Otherwise Best_Move runs as usual. Prints an info line and bestmove.
    procedure Handle_Go
-     (S   : String;
-      From : Natural;
-      Pos : Position_Type;
-      TT  : in out Chess.Engine.Search.TT_Type)
+     (S            : String;
+      From         : Natural;
+      Pos          : Position_Type;
+      TT           : in out Chess.Engine.Search.TT_Type;
+      Book         : Chess.Polyglot.Book_Data;
+      Book_Enabled : Boolean)
    is
       use Chess.Engine.Search;
 
@@ -353,6 +358,7 @@ package body Chess.UCI is
          Info    : String (1 .. Max_Info_Len);
          Info_Len : Natural := 0;
          Walk    : Position_Type;
+         From_Book : Boolean := False;
 
          procedure Append (T : String) is
          begin
@@ -360,9 +366,31 @@ package body Chess.UCI is
             Info_Len := Info_Len + T'Length;
          end Append;
       begin
-         Best_Move (TT, Pos, Depth, M, OK);
+         -- Check the opening book first.
+         OK := False;
+         if Book_Enabled and then Book.Valid then
+            Chess.Polyglot.Lookup_Book_Move (Pos, Book, M, OK);
+            if OK and then not Is_Legal_Move (Pos, M) then
+               -- Corrupt book entry: fall back to search.
+               OK := False;
+            end if;
+            From_Book := OK;
+         end if;
+
+         -- Fall back to search if the book didn't provide a move.
+         if not OK then
+            Best_Move (TT, Pos, Depth, M, OK);
+         end if;
+
          if not OK then
             Put_Line ("bestmove 0000");
+            return;
+         end if;
+
+         if From_Book then
+            Move_To_UCI_In (Pos, M, Buf, BLen);
+            Put_Line ("info string book move");
+            Put_Line ("bestmove " & Buf (1 .. BLen));
             return;
          end if;
 
@@ -397,17 +425,38 @@ package body Chess.UCI is
    ---------------------------------------------------------------------------
 
    procedure Run_UCI is
-      Pos  : Position_Type := Start_Position;
-      TT   : Chess.Engine.Search.TT_Type;
-      Line : String (1 .. Max_Line_Len);
-      Len  : Natural;
-      I    : Natural;
-      TF, TL : Natural;
-      Found : Boolean;
-      Done : Boolean := False;
+      Pos          : Position_Type := Start_Position;
+      TT           : Chess.Engine.Search.TT_Type;
+      Book         : Chess.Polyglot.Book_Data;
+      Book_Enabled : Boolean := False;
+      Line         : String (1 .. Max_Line_Len);
+      Len          : Natural;
+      I            : Natural;
+      TF, TL       : Natural;
+      Found        : Boolean;
+      Done         : Boolean := False;
+
+      -- Try to load the default opening book. Silently ignored if the
+      -- file does not exist or fails to parse.
+      procedure Load_Default_Book is
+         Default_Path : constant String := "books/openings.bin";
+         OK           : Boolean;
+      begin
+         Chess.Polyglot.Read_Book (Default_Path, Book, OK);
+         if OK and then Book.Valid and then Book.Count > 0 then
+            Book_Enabled := True;
+         end if;
+      exception
+         when others =>
+            null;  -- no default book available
+      end Load_Default_Book;
+
    begin
       Initialize;
       Chess.Engine.Search.Init_TT (TT);
+      Book.Valid := False;
+      Book.Count := 0;
+      Load_Default_Book;
 
       while not Done loop
          begin
@@ -437,6 +486,8 @@ package body Chess.UCI is
                   if Cmd = "uci" then
                      Put_Line ("id name ada-chess 0.1");
                      Put_Line ("id author david");
+                     Put_Line ("option name OwnBook type check default true");
+                     Put_Line ("option name BookFile type string default books/openings.bin");
                      Put_Line ("uciok");
                   elsif Cmd = "isready" then
                      Put_Line ("readyok");
@@ -445,13 +496,81 @@ package body Chess.UCI is
                      Chess.Engine.Search.Init_TT (TT);
                   elsif Cmd = "position" then
                      Handle_Position (Line (1 .. Len), I, Pos);
+                  elsif Cmd = "setoption" then
+                     -- Parse: setoption name <Name> [value <Value>]
+                     declare
+                        Name_Buf  : String (1 .. 64);
+                        Value_Buf : String (1 .. 256);
+                        Name_Len  : Natural := 0;
+                        Value_Len : Natural := 0;
+                        J         : Natural := I;
+                        In_Value  : Boolean := False;
+                     begin
+                        -- Collect tokens until "value" keyword or end.
+                        loop
+                           Next_Token (Line (1 .. Len), J, TF, TL, Found);
+                           exit when not Found;
+                           if not In_Value
+                             and then Line (TF .. TL) = "value"
+                           then
+                              In_Value := True;
+                           elsif not In_Value
+                             and then Line (TF .. TL) = "name"
+                           then
+                              null;  -- skip "name" keyword
+                           elsif In_Value then
+                              if Value_Len > 0 then
+                                 Value_Len := Value_Len + 1;
+                                 Value_Buf (Value_Len) := ' ';
+                              end if;
+                              Value_Buf (Value_Len + 1 .. Value_Len + (TL - TF + 1)) :=
+                                Line (TF .. TL);
+                              Value_Len := Value_Len + (TL - TF + 1);
+                           else
+                              if Name_Len > 0 then
+                                 Name_Len := Name_Len + 1;
+                                 Name_Buf (Name_Len) := ' ';
+                              end if;
+                              Name_Buf (Name_Len + 1 .. Name_Len + (TL - TF + 1)) :=
+                                Line (TF .. TL);
+                              Name_Len := Name_Len + (TL - TF + 1);
+                           end if;
+                        end loop;
+
+                        if Name_Len > 0 then
+                           declare
+                              Name : constant String := Name_Buf (1 .. Name_Len);
+                           begin
+                              if Name = "OwnBook" then
+                                 Book_Enabled :=
+                                   Value_Len > 0
+                                   and then Value_Buf (1 .. Value_Len) = "true";
+                              elsif Name = "BookFile" then
+                                 if Value_Len > 0 then
+                                    declare
+                                       OK : Boolean;
+                                    begin
+                                       Chess.Polyglot.Read_Book
+                                         (Value_Buf (1 .. Value_Len), Book, OK);
+                                       if OK and then Book.Valid then
+                                          Book_Enabled := True;
+                                       else
+                                          Book.Valid := False;
+                                          Book_Enabled := False;
+                                       end if;
+                                    end;
+                                 end if;
+                              end if;
+                           end;
+                        end if;
+                     end;
                   elsif Cmd = "go" then
-                     Handle_Go (Line (1 .. Len), I, Pos, TT);
+                     Handle_Go (Line (1 .. Len), I, Pos, TT, Book, Book_Enabled);
                   elsif Cmd = "quit" then
                      Done := True;
                   else
                      -- "stop" (no-op: search is synchronous) and
-                     -- unknown commands (e.g. setoption) are ignored.
+                     -- unknown commands are ignored.
                      null;
                   end if;
                end;

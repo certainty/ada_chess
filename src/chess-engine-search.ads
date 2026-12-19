@@ -17,13 +17,13 @@ with Chess.Engine;
 package Chess.Engine.Search
    with SPARK_Mode => On
 is
-   use Interfaces;
+   use type Interfaces.Unsigned_64;
    use Chess.Engine;
 
    type TT_Flag is (TT_Exact, TT_Lower_Bound, TT_Upper_Bound);
 
    type TT_Entry is record
-      Key       : Unsigned_64;
+      Key       : Interfaces.Unsigned_64;
       Depth     : Natural;
       Score     : Integer;
       Flag      : TT_Flag;
@@ -48,7 +48,7 @@ is
 
    procedure TT_Probe
      (TT      : TT_Type;
-      Key     : Unsigned_64;
+      Key     : Interfaces.Unsigned_64;
       E       : out TT_Entry;
       Found   : out Boolean);
 

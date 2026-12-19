@@ -11,6 +11,8 @@ with Ada.Streams;
 with Ada.Streams.Stream_IO;
 with Chess.Engine.Zobrist;
 
+with Interfaces;  use Interfaces;
+
 package body Chess.Polyglot
    with SPARK_Mode => On
 is

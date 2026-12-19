@@ -14,14 +14,14 @@ package Chess.Engine
    with SPARK_Mode => On
 is
 
-   use Interfaces;
+   use type Interfaces.Unsigned_64;
 
    ---------------------------------------------------------------------------
    -- Bitboard type: 64-bit board representation.
    -- Bit i corresponds to square index i (a1=0, b1=1, ..., h8=63).
    ---------------------------------------------------------------------------
 
-   subtype Bitboard is Unsigned_64;
+   subtype Bitboard is Interfaces.Unsigned_64;
 
    ---------------------------------------------------------------------------
    -- Bitboards for one color: one Unsigned_64 per piece kind.
@@ -50,7 +50,7 @@ is
    -- Maximum half-moves we track for repetition detection.
    Max_History : constant := 1024;
 
-   type History_Array is array (Natural range 0 .. Max_History - 1) of Unsigned_64;
+   type History_Array is array (Natural range 0 .. Max_History - 1) of Interfaces.Unsigned_64;
 
    type Position_Type is record
       Light            : Bitboards_Type;
@@ -92,10 +92,10 @@ is
    procedure Clear_Square (Pos : in out Position_Type; Sq : Square_Type);
 
    function Is_Empty (Pos : Position_Type; Sq : Square_Type) return Boolean is
-     ((Pos.Occupied and Shift_Left (Bitboard'(1), Square_Index (Sq))) = 0);
+     ((Pos.Occupied and Bitboard'(Interfaces.Shift_Left (Interfaces.Unsigned_64'(1), Square_Index (Sq)))) = 0);
 
    function Is_Occupied (Pos : Position_Type; Sq : Square_Type) return Boolean is
-     ((Pos.Occupied and Shift_Left (Bitboard'(1), Square_Index (Sq))) /= 0);
+     ((Pos.Occupied and Bitboard'(Interfaces.Shift_Left (Interfaces.Unsigned_64'(1), Square_Index (Sq)))) /= 0);
 
    -- Bitboards for a specific color.
    function Boards_For (Pos : Position_Type; Color : Color_Type) return Bitboards_Type is
@@ -167,7 +167,7 @@ is
 
    -- Count leaf nodes at the given depth. Used to validate move
    -- generation correctness against known values.
-   function Perft (Pos : Position_Type; Depth : Natural) return Unsigned_64;
+   function Perft (Pos : Position_Type; Depth : Natural) return Interfaces.Unsigned_64;
 
    ---------------------------------------------------------------------------
    -- Game end detection

@@ -16,7 +16,7 @@ is
    -- Bitboard type is defined in the parent package Chess.Engine.
    subtype Bitboard is Chess.Engine.Bitboard;
 
-   use Interfaces;
+   use type Interfaces.Unsigned_64;
    use type Interfaces.Unsigned_64;
 
    Empty_BB : constant Bitboard := 0;
@@ -24,10 +24,10 @@ is
 
    -- Bit mask for a single square.
    function Square_To_Bit (S : Square_Type) return Bitboard is
-     (Shift_Left (Bitboard'(1), Square_Index (S)));
+     (Interfaces.Shift_Left (Bitboard'(1), Square_Index (S)));
 
    function Idx_To_Bit (Idx : Natural) return Bitboard is
-     (Shift_Left (Bitboard'(1), Idx))
+     (Interfaces.Shift_Left (Bitboard'(1), Idx))
       with Pre => Idx <= 63;
 
    -- True if the bit at the square is set.

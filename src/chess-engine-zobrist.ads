@@ -18,14 +18,14 @@ with Chess.Engine;
 package Chess.Engine.Zobrist
    with SPARK_Mode => On
 is
-   use Interfaces;
+   use type Interfaces.Unsigned_64;
 
    -- The 781-entry Polyglot random table (from Random.hs).
-   type Random_Array is array (Natural range 0 .. 780) of Unsigned_64;
+   type Random_Array is array (Natural range 0 .. 780) of Interfaces.Unsigned_64;
    Polyglot_Random : constant Random_Array;
 
    -- Compute the Zobrist/Polyglot hash of a position.
-   function Hash (Pos : Position_Type) return Unsigned_64;
+   function Hash (Pos : Position_Type) return Interfaces.Unsigned_64;
 
    -- Compute hash of current position and push it onto the history stack.
    procedure Push_History (Pos : in out Position_Type)

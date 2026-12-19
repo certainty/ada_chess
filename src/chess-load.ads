@@ -11,7 +11,6 @@
 with Chess;
 with Chess.Engine;
 with Chess.PGN;
-with Chess.SAN;
 
 package Chess.Load
    with SPARK_Mode => On

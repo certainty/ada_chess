@@ -5,13 +5,11 @@
 ------------------------------------------------------------------------------
 
 with Chess;
-with Chess.Engine.Bitboards;
 with Chess.Engine;
 
 package Chess.Engine.Eval
    with SPARK_Mode => On
 is
-   use Chess.Engine.Bitboards;
 
    -- Material value of each piece kind (centipawns).
    function Piece_Value (Kind : Kind_Type) return Integer;

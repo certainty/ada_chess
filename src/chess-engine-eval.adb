@@ -8,6 +8,7 @@
 ------------------------------------------------------------------------------
 
 with Interfaces;
+with Chess.Engine.Bitboards;  use Chess.Engine.Bitboards;
 
 package body Chess.Engine.Eval
    with SPARK_Mode => On

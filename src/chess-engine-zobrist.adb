@@ -5,6 +5,8 @@
 
 with Chess.Engine.Bitboards;
 
+with Interfaces;  use Interfaces;
+
 package body Chess.Engine.Zobrist
    with SPARK_Mode => On
 is

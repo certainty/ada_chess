@@ -23,15 +23,17 @@ with Chess.Engine;
 package Chess.Polyglot
    with SPARK_Mode => On
 is
-   use Interfaces;
+   use type Interfaces.Unsigned_64;
+   use type Interfaces.Unsigned_16;
+   use type Interfaces.Unsigned_32;
    use Chess.Engine;
 
    -- One 16-byte book entry, decoded from big-endian bytes.
    type Book_Entry is record
-      Key      : Unsigned_64;
-      Raw_Move : Unsigned_16;
-      Weight   : Unsigned_16;
-      Learn    : Unsigned_32;
+      Key      : Interfaces.Unsigned_64;
+      Raw_Move : Interfaces.Unsigned_16;
+      Weight   : Interfaces.Unsigned_16;
+      Learn    : Interfaces.Unsigned_32;
    end record;
 
    -- Maximum number of entries we can hold (fixed-size, no heap).
@@ -51,7 +53,7 @@ is
    -- Castling encodings (king captures own rook: e1h1, e1a1, e8h8, e8a8)
    -- are normalized to the king's destination (e1g1, e1c1, e8g8, e8c8).
    procedure Decode_Book_Move
-     (Raw     : Unsigned_16;
+     (Raw     : Interfaces.Unsigned_16;
       M       : out Move_Type;
       Success : out Boolean);
 
@@ -59,7 +61,7 @@ is
    -- Returns False for promotions to king or pawn.
    procedure Encode_Book_Move
      (M       : Move_Type;
-      Raw     : out Unsigned_16;
+      Raw     : out Interfaces.Unsigned_16;
       Success : out Boolean);
 
    -- Look up the best book move for a position (highest weight wins,

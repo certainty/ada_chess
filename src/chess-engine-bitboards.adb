@@ -1,3 +1,5 @@
+with Interfaces;  use Interfaces;
+
 package body Chess.Engine.Bitboards
    with SPARK_Mode => On
 is

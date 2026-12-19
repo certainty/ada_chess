@@ -8,6 +8,7 @@ with Chess.Engine.Zobrist;
 with Chess.Polyglot;
 with Chess.UCI;
 with Ui.Gui;
+with Ui.Config;
 with Interfaces;
 
 procedure Ada_Chess is
@@ -215,7 +216,7 @@ begin
    elsif Ada.Command_Line.Argument_Count >= 1
      and then Ada.Command_Line.Argument (1) = "--gui-engine"
    then
-      Ui.Gui.Run_GUI (Vs_Engine => True);
+      Ui.Gui.Run_GUI (Ui.Config.Engine_Config);
    elsif Ada.Command_Line.Argument_Count >= 1
      and then Ada.Command_Line.Argument (1) = "--test-ep"
    then

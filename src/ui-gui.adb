@@ -5,8 +5,18 @@
 --   - click-to-move input (no drag-and-drop, no move animation)
 --   - synchronous engine search (UI pauses briefly during the engine turn)
 --   - no opening book, no PGN/FEN loading from the GUI
+--
+-- Structure mirrors the Haskell modules:
+--   Ui.Config     -- pure configuration (threaded as the Run_GUI
+--                       parameter; nested procedures close over it, the
+--                       same role config plays in runGameLoop)
+--   Ui.Resources  -- texture/font as a controlled type (declared
+--                       object below, closed over by the draw routines)
+--   Ui.Gui (here)     -- window lifecycle (controlled Window_Type), game
+--                       state (heap-allocated Game_State) and main loop
 ------------------------------------------------------------------------------
 
+with Ada.Finalization;
 with Interfaces.C;
 with Raylib;
 with Chess;
@@ -14,37 +24,25 @@ with Chess.Engine;
 with Chess.Engine.Search;
 with Chess.Engine.Zobrist;
 with Chess.SAN;
+with Ui.Resources;
 
 package body Ui.Gui is
 
    use Chess;
    use Chess.Engine;
    use Raylib;
+   use Ui.Config;
 
    package C renames Interfaces.C;
 
    use type C.C_float;
-   use type C.int;
    use type C.C_bool;
    use type Interfaces.Unsigned_64;
 
    ---------------------------------------------------------------------------
-   -- Layout (ported from UI/Gui/Config.hs)
+   -- Render constants (the inline highlight colors of UI/Gui/Render.hs)
    ---------------------------------------------------------------------------
 
-   Square_Size  : constant := 60;  -- pixels per board square
-   Border_Size  : constant := 30;  -- border strip width
-   Board_Dim    : constant := Square_Size * 8 + 2 * Border_Size;  -- 540
-   Panel_Width  : constant := 255;
-   Window_Width : constant := Board_Dim + Panel_Width;             -- 795
-   Sprite_Size  : constant := 45;  -- sprite dimension in the sheet
-   Max_Plies    : constant := 2048; -- move history capacity
-
-   -- Board theme colors (UI/Gui/Config.hs BoardTheme)
-   Theme_Dark  : constant Color := (110, 127, 92, 255);
-   Theme_Light : constant Color := (228, 223, 170, 255);
-
-   -- Highlight colors (UI/Gui/Render.hs)
    Last_Move_Tint : constant Color := (255, 255, 0, 60);
    Selected_Tint  : constant Color := (255, 215, 0, 100);
    Check_Tint     : constant Color := (255, 40, 40, 150);
@@ -52,6 +50,46 @@ package body Ui.Gui is
    Ring_Color     : constant Color := (180, 60, 60, 140);
    Panel_Bg       : constant Color := (40, 40, 40, 255);
    Overlay_Bg     : constant Color := (0, 0, 0, 180);
+
+   Max_Plies : constant := 2048;  -- move history capacity
+
+   ---------------------------------------------------------------------------
+   -- Window: a limited controlled type wrapping the raylib window
+   -- lifecycle. Initialize opens the window; Finalize closes it, so the
+   -- window is released automatically when the enclosing scope exits --
+   -- normally or via an exception.
+   ---------------------------------------------------------------------------
+
+   type Window_Type
+     (Width, Height : C.int;
+      Title         : not null access constant String)
+   is limited new Ada.Finalization.Limited_Controlled
+   with record
+      Ready : Boolean := False;
+   end record;
+
+   -- Controlled-type primitives must be declared immediately after the
+   -- type; the bodies follow below.
+   overriding procedure Initialize (W : in out Window_Type);
+   overriding procedure Finalize (W : in out Window_Type);
+
+   overriding procedure Initialize (W : in out Window_Type) is
+   begin
+      InitWindow (W.Width, W.Height, W.Title.all);
+      SetTargetFPS (60);
+      -- raylib's InitWindow has no failure return; remember whether the
+      -- platform actually came up so that Finalize and the main loop can
+      -- avoid calling into a half-initialized raylib.
+      W.Ready := Boolean (IsWindowReady);
+   end Initialize;
+
+   overriding procedure Finalize (W : in out Window_Type) is
+   begin
+      if W.Ready then
+         CloseWindow;
+         W.Ready := False;
+      end if;
+   end Finalize;
 
    ---------------------------------------------------------------------------
    -- Small helpers
@@ -66,33 +104,38 @@ package body Ui.Gui is
 
    -- Screen position of the top-left corner of a square.
    -- Light is at the bottom: rank 1 on the bottom row, file A on the left.
-   procedure Square_Position (Sq : Square_Type; X, Y : out Integer) is
+   procedure Square_Position
+     (Cfg : Config_Type;
+      Sq  : Square_Type;
+      X, Y : out Integer)
+   is
    begin
-      X := Border_Size + File_Type'Pos (Sq.File) * Square_Size;
-      Y := Border_Size + (8 - Integer (Sq.Rank)) * Square_Size;
+      X := Cfg.Border_Size + File_Type'Pos (Sq.File) * Cfg.Square_Size;
+      Y := Cfg.Border_Size + (8 - Integer (Sq.Rank)) * Cfg.Square_Size;
    end Square_Position;
 
    -- Inverse of Square_Position. Valid is False outside the 8x8 board area.
    procedure Screen_To_Square
-     (MX    : C.C_float;
+     (Cfg   : Config_Type;
+      MX    : C.C_float;
       MY    : C.C_float;
       Sq    : out Square_Type;
       Valid : out Boolean)
    is
       BX, BY   : C.C_float;
       Col, Row : Integer;
-      Board_Px : constant C.C_float := C.C_float (Square_Size * 8);
+      Board_Px : constant C.C_float := C.C_float (Cfg.Square_Size * 8);
    begin
-      BX := MX - C.C_float (Border_Size);
-      BY := MY - C.C_float (Border_Size);
+      BX := MX - C.C_float (Cfg.Border_Size);
+      BY := MY - C.C_float (Cfg.Border_Size);
       if BX < 0.0 or else BY < 0.0
         or else BX >= Board_Px or else BY >= Board_Px
       then
          Sq := (File => A, Rank => 1);
          Valid := False;
       else
-         Col := Integer (C.C_float'Floor (BX / C.C_float (Square_Size)));
-         Row := Integer (C.C_float'Floor (BY / C.C_float (Square_Size)));
+         Col := Integer (C.C_float'Floor (BX / C.C_float (Cfg.Square_Size)));
+         Row := Integer (C.C_float'Floor (BY / C.C_float (Cfg.Square_Size)));
          Sq := (File => File_Type'Val (Col),
                 Rank => Rank_Type (8 - Row));
          Valid := True;
@@ -172,13 +215,18 @@ package body Ui.Gui is
    -- Main entry point
    ---------------------------------------------------------------------------
 
-   procedure Run_GUI
-     (Vs_Engine    : Boolean := False;
-      Engine_Depth : Positive := 3)
-   is
-      State   : constant Game_State_Access := new Game_State;
-      Sheet   : Texture;
-      UI_Font : Font;
+   procedure Run_GUI (Cfg : Config_Type := Default_Config) is
+      -- Declaration order is significant: the window initializes first
+      -- (resources need its GL context), and finalization runs in reverse
+      -- order at scope exit, so the resources are unloaded before the
+      -- window closes -- on normal exit and on exception exit alike.
+      Title : aliased constant String := "Ada Chess";
+      Win   : Window_Type
+        (Width  => C.int (Window_Width (Cfg)),
+         Height => C.int (Window_Height (Cfg)),
+         Title  => Title'Access);
+      Res   : Ui.Resources.Resources_Type;
+      State : constant Game_State_Access := new Game_State;
 
       -- Recompute game result and check highlight after each move.
       --
@@ -314,7 +362,7 @@ package body Ui.Gui is
          if State.Result /= Ongoing then
             return;  -- game over
          end if;
-         if Vs_Engine and then State.Pos.Side_To_Move = Player_B then
+         if Cfg.Vs_Engine and then State.Pos.Side_To_Move = Player_B then
             return;  -- engine's turn
          end if;
          if not IsMouseButtonPressed (MOUSE_BUTTON_LEFT) then
@@ -322,7 +370,7 @@ package body Ui.Gui is
          end if;
 
          Mouse := GetMousePosition;
-         Screen_To_Square (Mouse.x, Mouse.y, Sq, Valid);
+         Screen_To_Square (Cfg, Mouse.x, Mouse.y, Sq, Valid);
          if not Valid then
             Deselect;
             return;
@@ -358,14 +406,14 @@ package body Ui.Gui is
          M  : Move_Type;
          OK : Boolean;
       begin
-         if not Vs_Engine
+         if not Cfg.Vs_Engine
            or else State.Pos.Side_To_Move /= Player_B
            or else State.Result /= Ongoing
          then
             return;
          end if;
          Chess.Engine.Search.Best_Move
-           (State.TT, State.Pos, Engine_Depth, M, OK);
+           (State.TT, State.Pos, Cfg.Engine_Depth, M, OK);
          if OK then
             Apply_And_Record (M);
          end if;
@@ -375,18 +423,18 @@ package body Ui.Gui is
       -- integer factor so pixels stay crisp (as in the Haskell UI).
       procedure Draw_Piece_At (X, Y : Integer; P : Piece_Type) is
          Src    : constant Rectangle := Rect
-           (Kind_Type'Pos (P.Kind) * Sprite_Size,
-            Color_Type'Pos (P.Color) * Sprite_Size,
-            Sprite_Size, Sprite_Size);
+           (Kind_Type'Pos (P.Kind) * Cfg.Sprite_Size,
+            Color_Type'Pos (P.Color) * Cfg.Sprite_Size,
+            Cfg.Sprite_Size, Cfg.Sprite_Size);
          Factor : constant Integer :=
-           Integer'Max (1, Square_Size / Sprite_Size);
-         Size   : constant Integer := Factor * Sprite_Size;
+           Integer'Max (1, Cfg.Square_Size / Cfg.Sprite_Size);
+         Size   : constant Integer := Factor * Cfg.Sprite_Size;
          Dest   : constant Rectangle := Rect
-           (X + (Square_Size - Size) / 2,
-            Y + (Square_Size - Size) / 2,
+           (X + (Cfg.Square_Size - Size) / 2,
+            Y + (Cfg.Square_Size - Size) / 2,
             Size, Size);
       begin
-         DrawTexturePro (Sheet, Src, Dest, Vec (0, 0), 0.0, WHITE);
+         DrawTexturePro (Res.Sheet, Src, Dest, Vec (0, 0), 0.0, WHITE);
       end Draw_Piece_At;
 
       procedure Draw_Board is
@@ -402,13 +450,13 @@ package body Ui.Gui is
             for Fil in 0 .. 7 loop
                Sq := (File => File_Type'Val (Fil),
                       Rank => Rank_Type (Rnk));
-               Square_Position (Sq, X, Y);
-               R := Rect (X, Y, Square_Size, Square_Size);
+               Square_Position (Cfg, Sq, X, Y);
+               R := Rect (X, Y, Cfg.Square_Size, Cfg.Square_Size);
 
                if Square_Color (Sq) = Dark then
-                  DrawRectangleRec (R, Theme_Dark);
+                  DrawRectangleRec (R, Cfg.Dark_Color);
                else
-                  DrawRectangleRec (R, Theme_Light);
+                  DrawRectangleRec (R, Cfg.Light_Color);
                end if;
 
                -- last move highlight (source + target squares)
@@ -435,20 +483,20 @@ package body Ui.Gui is
                  and then Sq /= State.Selected_Sq
                  and then Is_Legal_Target (Sq)
                then
-                  CX := C.C_float (X) + C.C_float (Square_Size) / 2.0;
-                  CY := C.C_float (Y) + C.C_float (Square_Size) / 2.0;
+                  CX := C.C_float (X) + C.C_float (Cfg.Square_Size) / 2.0;
+                  CY := C.C_float (Y) + C.C_float (Cfg.Square_Size) / 2.0;
                   if Found then
                      -- capture: ring around the square edge
                      DrawRing
                        ((x => CX, y => CY),
-                        C.C_float (Square_Size) * 0.38,
-                        C.C_float (Square_Size) * 0.45,
+                        C.C_float (Cfg.Square_Size) * 0.38,
+                        C.C_float (Cfg.Square_Size) * 0.45,
                         0.0, 360.0, 64, Ring_Color);
                   else
                      -- empty target: filled dot in the center
                      DrawCircleV
                        ((x => CX, y => CY),
-                        C.C_float (Square_Size) * 0.12,
+                        C.C_float (Cfg.Square_Size) * 0.12,
                         Dot_Color);
                   end if;
                end if;
@@ -465,19 +513,20 @@ package body Ui.Gui is
          X, Y : Integer;
       begin
          for Rnk in 1 .. 8 loop
-            Y := Border_Size + (8 - Rnk) * Square_Size;
+            Y := Cfg.Border_Size + (8 - Rnk) * Cfg.Square_Size;
             DrawText
               ([1 => Character'Val (Character'Pos ('0') + Rnk)],
-               C.int ((Border_Size - 20) / 2),
-               C.int (Y + (Square_Size - 20) / 2),
+               C.int ((Cfg.Border_Size - 20) / 2),
+               C.int (Y + (Cfg.Square_Size - 20) / 2),
                20, BLACK);
          end loop;
          for Fil in File_Type loop
-            X := Border_Size + File_Type'Pos (Fil) * Square_Size;
+            X := Cfg.Border_Size + File_Type'Pos (Fil) * Cfg.Square_Size;
             DrawText
               ([1 => File_Char (Fil)],
-               C.int (X + (Square_Size - 20) / 2),
-               C.int (Board_Dim - Border_Size + (Border_Size - 20) / 2),
+               C.int (X + (Cfg.Square_Size - 20) / 2),
+               C.int (Board_Dim (Cfg) - Cfg.Border_Size
+                      + (Cfg.Border_Size - 20) / 2),
                20, BLACK);
          end loop;
       end Draw_Borders;
@@ -487,21 +536,23 @@ package body Ui.Gui is
          Line_Height : constant := 22;
          Font_Size   : constant := 16.0;
          Start_Y     : constant := 40;
-         Max_Lines   : constant := (Board_Dim - Start_Y - 60) / Line_Height;
+         Max_Lines   : constant Integer :=
+           (Board_Dim (Cfg) - Start_Y - 60) / Line_Height;
          Pair_Count  : Natural;
          First_Pair  : Natural;
          Y           : Integer;
       begin
          DrawRectangleRec
-           (Rect (Board_Dim, 0, Panel_Width, Board_Dim), Panel_Bg);
+           (Rect (Board_Dim (Cfg), 0, Cfg.Panel_Width, Board_Dim (Cfg)),
+            Panel_Bg);
 
          -- header: game mode
-         if Vs_Engine then
-            DrawTextEx (UI_Font, "Human (Light) vs Engine (Dark)",
-                        Vec (Board_Dim + 10, 12), 14.0, 1.0, GRAY);
+         if Cfg.Vs_Engine then
+            DrawTextEx (Res.UI_Font, "Human (Light) vs Engine (Dark)",
+                        Vec (Board_Dim (Cfg) + 10, 12), 14.0, 1.0, GRAY);
          else
-            DrawTextEx (UI_Font, "Human vs Human",
-                        Vec (Board_Dim + 10, 12), 14.0, 1.0, GRAY);
+            DrawTextEx (Res.UI_Font, "Human vs Human",
+                        Vec (Board_Dim (Cfg) + 10, 12), 14.0, 1.0, GRAY);
          end if;
 
          -- move pairs, scrolled to show the most recent
@@ -514,23 +565,28 @@ package body Ui.Gui is
 
          for P in First_Pair .. Pair_Count - 1 loop
             Y := Start_Y + (P - First_Pair) * Line_Height;
-            DrawTextEx (UI_Font, Num_Image (Natural (P + 1)) & ".",
-                        Vec (Board_Dim + 10, Y), Font_Size, 1.0, LIGHTGRAY);
+            DrawTextEx (Res.UI_Font, Num_Image (Natural (P + 1)) & ".",
+                        Vec (Board_Dim (Cfg) + 10, Y), Font_Size, 1.0,
+                        LIGHTGRAY);
             if 2 * P < State.History_Count then
-               DrawTextEx (UI_Font, Trim_SAN (State.History (2 * P)),
-                           Vec (Board_Dim + 45, Y), Font_Size, 1.0, WHITE);
+               DrawTextEx (Res.UI_Font, Trim_SAN (State.History (2 * P)),
+                           Vec (Board_Dim (Cfg) + 45, Y), Font_Size, 1.0,
+                           WHITE);
             end if;
             if 2 * P + 1 < State.History_Count then
-               DrawTextEx (UI_Font, Trim_SAN (State.History (2 * P + 1)),
-                           Vec (Board_Dim + 125, Y), Font_Size, 1.0, WHITE);
+               DrawTextEx (Res.UI_Font, Trim_SAN (State.History (2 * P + 1)),
+                           Vec (Board_Dim (Cfg) + 125, Y), Font_Size, 1.0,
+                           WHITE);
             end if;
          end loop;
 
          -- hint at the bottom of the panel
-         DrawTextEx (UI_Font, "Click a piece to select,",
-                     Vec (Board_Dim + 10, Board_Dim - 44), 12.0, 1.0, GRAY);
-         DrawTextEx (UI_Font, "click a target to move.",
-                     Vec (Board_Dim + 10, Board_Dim - 28), 12.0, 1.0, GRAY);
+         DrawTextEx (Res.UI_Font, "Click a piece to select,",
+                     Vec (Board_Dim (Cfg) + 10, Board_Dim (Cfg) - 44),
+                     12.0, 1.0, GRAY);
+         DrawTextEx (Res.UI_Font, "click a target to move.",
+                     Vec (Board_Dim (Cfg) + 10, Board_Dim (Cfg) - 28),
+                     12.0, 1.0, GRAY);
       end Draw_Panel;
 
       -- Game over message centered over the board.
@@ -543,11 +599,12 @@ package body Ui.Gui is
          declare
             Msg    : constant String := Result_Message (State.Result);
             Text_W : constant Integer := Msg'Length * 17;
-            X      : constant Integer := (Board_Dim - Text_W) / 2;
-            Y      : constant Integer := Board_Dim / 2 - 24;
+            X      : constant Integer := (Board_Dim (Cfg) - Text_W) / 2;
+            Y      : constant Integer := Board_Dim (Cfg) / 2 - 24;
          begin
-            DrawRectangleRec (Rect (0, Y - 10, Board_Dim, 48), Overlay_Bg);
-            DrawTextEx (UI_Font, Msg, Vec (X, Y), Font_Size, 1.0, WHITE);
+            DrawRectangleRec
+              (Rect (0, Y - 10, Board_Dim (Cfg), 48), Overlay_Bg);
+            DrawTextEx (Res.UI_Font, Msg, Vec (X, Y), Font_Size, 1.0, WHITE);
          end;
       end Draw_Result_Overlay;
 
@@ -555,27 +612,23 @@ package body Ui.Gui is
       Chess.Engine.Search.Init_TT (State.TT);
       Update_Status;
 
-      InitWindow (Window_Width, Board_Dim, "Ada Chess");
-      SetTargetFPS (60);
+      -- Without a ready window there is nothing to show; skip the loop
+      -- rather than calling into a half-initialized raylib. The window
+      -- and resources still finalize (as no-ops) at scope exit.
+      if Win.Ready then
+         while not WindowShouldClose loop
+            Handle_Input;
+            Handle_Engine_Turn;
 
-      Sheet := LoadTexture ("assets/pieces-sprite.png");
-      SetTextureFilter (Sheet, TEXTURE_FILTER_POINT);
-      UI_Font := LoadFontEx ("assets/AdwaitaMono-Regular.ttf", 32, null, 0);
-
-      while not WindowShouldClose loop
-         Handle_Input;
-         Handle_Engine_Turn;
-
-         BeginDrawing;
-         ClearBackground (LIGHTGRAY);
-         Draw_Board;
-         Draw_Borders;
-         Draw_Panel;
-         Draw_Result_Overlay;
-         EndDrawing;
-      end loop;
-
-      CloseWindow;
+            BeginDrawing;
+            ClearBackground (LIGHTGRAY);
+            Draw_Board;
+            Draw_Borders;
+            Draw_Panel;
+            Draw_Result_Overlay;
+            EndDrawing;
+         end loop;
+      end if;
    end Run_GUI;
 
 end Ui.Gui;

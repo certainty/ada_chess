@@ -5,18 +5,28 @@
 --   - click-to-move input (no drag-and-drop, no move animation)
 --   - synchronous engine search (UI pauses briefly during the engine turn)
 --   - no opening book, no PGN/FEN loading from the GUI
+--
+-- Concerns are separated into sibling packages under the Ui root,
+-- mirroring the Haskell modules (a package spec cannot with its own
+-- child in Ada, so Config and Resources live under Ui rather than
+-- under Ui.Gui):
+--   Ui.Config     -- pure configuration (UI/Gui/Config.hs)
+--   Ui.Resources  -- texture/font, auto-loaded and unloaded
+--                    (UI/Gui/Resources.hs)
+--   Ui.Gui (this unit) -- window lifecycle, game state and main loop
 ------------------------------------------------------------------------------
+
+with Ui.Config;
 
 package Ui.Gui
 is
 
    -- Run the GUI main loop until the window is closed.
    --
-   -- When Vs_Engine is False (the default) the game is human vs human.
-   -- When Vs_Engine is True the engine plays Dark (Player_B) and searches
-   -- at depth Engine_Depth; the human plays Light (Player_A).
+   -- Cfg describes the layout, theme and game mode; see Ui.Config
+   -- for the defaults (human vs human) and Engine_Config (the engine
+   -- plays Dark).
    procedure Run_GUI
-     (Vs_Engine    : Boolean := False;
-      Engine_Depth : Positive := 3);
+     (Cfg : Ui.Config.Config_Type := Ui.Config.Default_Config);
 
 end Ui.Gui;

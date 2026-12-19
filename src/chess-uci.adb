@@ -7,6 +7,7 @@
 with Ada.Text_IO;
 with Ada.Strings;
 with Ada.Strings.Fixed;
+with Ada.Real_Time;
 with Chess.Engine;
 with Chess.Engine.Search;
 with Chess.Engine.Zobrist;
@@ -303,11 +304,77 @@ package body Chess.UCI is
    function Img (N : Integer) return String is
      (ASF.Trim (Integer'Image (N), Ada.Strings.Both));
 
-   -- Handle a "go" command synchronously: parse the depth (default
-   -- Default_Depth; movetime/infinite/wtime/btime are accepted but
-   -- ignored). When a book is loaded and enabled, the book is checked
-   -- first; a legal book move is played immediately without searching.
-   -- Otherwise Best_Move runs as usual. Prints an info line and bestmove.
+   -- Iterative deepening with a time budget. Searches depth 1, 2, 3...
+   -- up to Max_Depth, stopping when the time budget (in milliseconds)
+   -- is exhausted. Returns the best move from the last fully completed
+   -- depth. A safety margin keeps us under the budget.
+   procedure Best_Move_Iterative
+     (TT           : in out Chess.Engine.Search.TT_Type;
+      Pos          : Position_Type;
+      Max_Depth    : Natural;
+      Budget_MS    : Natural;
+      M            : out Move_Type;
+      Success      : out Boolean;
+      Depth_Reached : out Natural)
+   is
+      use Chess.Engine.Search;
+      use type Ada.Real_Time.Time;
+      use type Ada.Real_Time.Time_Span;
+
+      Start_Time  : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
+      Safety_Margin_MS : constant := 10;
+      Effective_Budget_MS : constant Natural :=
+        (if Budget_MS > Safety_Margin_MS
+         then Budget_MS - Safety_Margin_MS
+         else Budget_MS);
+
+      Best_So_Far : Move_Type;
+      Found_Any   : Boolean := False;
+      Last_Depth  : Natural := 0;
+
+      function Elapsed_MS return Natural is
+        (Natural (Ada.Real_Time.To_Duration
+          (Ada.Real_Time.Clock - Start_Time) * 1000.0));
+   begin
+      M := (Source => (File => A, Rank => 1),
+            Target => (File => A, Rank => 1),
+            Promotion => No_Promotion);
+      Success := False;
+
+      for D in 1 .. Max_Depth loop
+         -- Check if we have time for another iteration.
+         if Found_Any and then Elapsed_MS >= Effective_Budget_MS then
+            exit;
+         end if;
+
+         declare
+            Iter_M : Move_Type;
+            Iter_OK : Boolean;
+         begin
+            Best_Move (TT, Pos, D, Iter_M, Iter_OK);
+            if Iter_OK then
+               Best_So_Far := Iter_M;
+               Found_Any := True;
+               Last_Depth := D;
+            else
+               -- No legal moves at this depth; stop.
+               exit;
+            end if;
+         end;
+      end loop;
+
+      if Found_Any then
+         M := Best_So_Far;
+         Success := True;
+      end if;
+      Depth_Reached := Last_Depth;
+   end Best_Move_Iterative;
+
+   -- Handle a "go" command synchronously. Parses depth, movetime,
+   -- wtime/btime/winc/binc. When a book is loaded and enabled, the book
+   -- is checked first; a legal book move is played immediately without
+   -- searching. Otherwise iterative deepening runs within the time
+   -- budget. Prints an info line and bestmove.
    procedure Handle_Go
      (S            : String;
       From         : Natural;
@@ -322,101 +389,233 @@ package body Chess.UCI is
       TF, TL : Natural;
       Found  : Boolean;
       Depth  : Natural := Default_Depth;
+      Movetime_MS : Natural := 0;
+      Wtime_MS    : Natural := 0;
+      Btime_MS    : Natural := 0;
+      Winc_MS     : Natural := 0;
+      Binc_MS     : Natural := 0;
+      Has_Movetime : Boolean := False;
+      Has_Clock    : Boolean := False;
    begin
-      -- Scan options; only "depth N" is honored.
+      -- Scan options.
       loop
          Next_Token (S, I, TF, TL, Found);
          exit when not Found;
-         if S (TF .. TL) = "depth" then
-            Next_Token (S, I, TF, TL, Found);
-            if Found then
-               declare
-                  V : Integer;
-               begin
-                  V := Integer'Value (S (TF .. TL));
-                  if V > 0 then
-                     Depth := Natural'Min (Natural (V), Max_Depth);
-                  end if;
-               exception
-                  when others =>
-                     null;  -- keep Default_Depth
-               end;
+         declare
+            Tok : constant String := S (TF .. TL);
+         begin
+            if Tok = "depth" then
+               Next_Token (S, I, TF, TL, Found);
+               if Found then
+                  declare
+                     V : Integer;
+                  begin
+                     V := Integer'Value (S (TF .. TL));
+                     if V > 0 then
+                        Depth := Natural'Min (Natural (V), Max_Depth);
+                     end if;
+                  exception
+                     when others => null;
+                  end;
+               end if;
+            elsif Tok = "movetime" then
+               Next_Token (S, I, TF, TL, Found);
+               if Found then
+                  declare
+                     V : Integer;
+                  begin
+                     V := Integer'Value (S (TF .. TL));
+                     if V > 0 then
+                        Movetime_MS := Natural (V);
+                        Has_Movetime := True;
+                     end if;
+                  exception
+                     when others => null;
+                  end;
+               end if;
+            elsif Tok = "wtime" then
+               Next_Token (S, I, TF, TL, Found);
+               if Found then
+                  declare
+                     V : Integer;
+                  begin
+                     V := Integer'Value (S (TF .. TL));
+                     if V > 0 then
+                        Wtime_MS := Natural (V);
+                        Has_Clock := True;
+                     end if;
+                  exception
+                     when others => null;
+                  end;
+               end if;
+            elsif Tok = "btime" then
+               Next_Token (S, I, TF, TL, Found);
+               if Found then
+                  declare
+                     V : Integer;
+                  begin
+                     V := Integer'Value (S (TF .. TL));
+                     if V > 0 then
+                        Btime_MS := Natural (V);
+                        Has_Clock := True;
+                     end if;
+                  exception
+                     when others => null;
+                  end;
+               end if;
+            elsif Tok = "winc" then
+               Next_Token (S, I, TF, TL, Found);
+               if Found then
+                  declare
+                     V : Integer;
+                  begin
+                     V := Integer'Value (S (TF .. TL));
+                     if V > 0 then
+                        Winc_MS := Natural (V);
+                     end if;
+                  exception
+                     when others => null;
+                  end;
+               end if;
+            elsif Tok = "binc" then
+               Next_Token (S, I, TF, TL, Found);
+               if Found then
+                  declare
+                     V : Integer;
+                  begin
+                     V := Integer'Value (S (TF .. TL));
+                     if V > 0 then
+                        Binc_MS := Natural (V);
+                     end if;
+                  exception
+                     when others => null;
+                  end;
+               end if;
+            elsif Tok = "infinite" then
+               -- Treated as max depth for now (synchronous search).
+               Depth := Max_Depth;
             end if;
-            exit;
-         end if;
+         end;
       end loop;
 
+      -- Compute the time budget.
       declare
-         M       : Move_Type;
-         OK      : Boolean;
-         E       : TT_Entry;
-         TFound  : Boolean;
-         PV      : Move_Array;
-         PV_Len  : Natural;
-         Buf     : String (1 .. 8);
-         BLen    : Natural;
-         Info    : String (1 .. Max_Info_Len);
-         Info_Len : Natural := 0;
-         Walk    : Position_Type;
-         From_Book : Boolean := False;
-
-         procedure Append (T : String) is
-         begin
-            Info (Info_Len + 1 .. Info_Len + T'Length) := T;
-            Info_Len := Info_Len + T'Length;
-         end Append;
+         Budget_MS : Natural := 0;
+         Use_Time  : Boolean := False;
       begin
-         -- Check the opening book first.
-         OK := False;
-         if Book_Enabled and then Book.Valid then
-            Chess.Polyglot.Lookup_Book_Move (Pos, Book, M, OK);
-            if OK and then not Is_Legal_Move (Pos, M) then
-               -- Corrupt book entry: fall back to search.
-               OK := False;
+         if Has_Movetime then
+            Budget_MS := Movetime_MS;
+            Use_Time := True;
+         elsif Has_Clock then
+            -- Simple allocation: remaining / 20 + increment * 3/4.
+            -- Side to move determines which clock to use.
+            declare
+               Remaining : Natural;
+               Increment : Natural;
+            begin
+               if Pos.Side_To_Move = Player_A then
+                  Remaining := Wtime_MS;
+                  Increment := Winc_MS;
+               else
+                  Remaining := Btime_MS;
+                  Increment := Binc_MS;
+               end if;
+               if Remaining > 0 then
+                  Budget_MS := Remaining / 20 + (Increment * 3) / 4;
+                  -- Never use more than 1/3 of remaining time.
+                  if Budget_MS > Remaining / 3 then
+                     Budget_MS := Remaining / 3;
+                  end if;
+                  -- Minimum 1ms to avoid zero budget.
+                  if Budget_MS = 0 then
+                     Budget_MS := 1;
+                  end if;
+                  Use_Time := True;
+               end if;
+            end;
+         end if;
+
+         declare
+            M       : Move_Type;
+            OK      : Boolean;
+            E       : TT_Entry;
+            TFound  : Boolean;
+            PV      : Move_Array;
+            PV_Len  : Natural;
+            Buf     : String (1 .. 8);
+            BLen    : Natural;
+            Info    : String (1 .. Max_Info_Len);
+            Info_Len : Natural := 0;
+            Walk    : Position_Type;
+            From_Book : Boolean := False;
+            Depth_Reached : Natural := 0;
+
+            procedure Append (T : String) is
+            begin
+               Info (Info_Len + 1 .. Info_Len + T'Length) := T;
+               Info_Len := Info_Len + T'Length;
+            end Append;
+         begin
+            -- Check the opening book first.
+            OK := False;
+            if Book_Enabled and then Book.Valid then
+               Chess.Polyglot.Lookup_Book_Move (Pos, Book, M, OK);
+               if OK and then not Is_Legal_Move (Pos, M) then
+                  OK := False;
+               end if;
+               From_Book := OK;
             end if;
-            From_Book := OK;
-         end if;
 
-         -- Fall back to search if the book didn't provide a move.
-         if not OK then
-            Best_Move (TT, Pos, Depth, M, OK);
-         end if;
+            -- Fall back to search if the book didn't provide a move.
+            if not OK then
+               if Use_Time then
+                  Best_Move_Iterative
+                    (TT, Pos, Max_Depth, Budget_MS, M, OK, Depth_Reached);
+                  if OK and then Depth_Reached > 0 then
+                     Depth := Depth_Reached;
+                  end if;
+               else
+                  Best_Move (TT, Pos, Depth, M, OK);
+               end if;
+            end if;
 
-         if not OK then
-            Put_Line ("bestmove 0000");
-            return;
-         end if;
+            if not OK then
+               Put_Line ("bestmove 0000");
+               return;
+            end if;
 
-         if From_Book then
+            if From_Book then
+               Move_To_UCI_In (Pos, M, Buf, BLen);
+               Put_Line ("info string book move");
+               Put_Line ("bestmove " & Buf (1 .. BLen));
+               return;
+            end if;
+
+            -- Info line with depth, score, and PV.
+            Info := [others => ' '];
+            Append ("info depth " & Img (Integer (Depth)));
+            if Use_Time then
+               Append (" time" & Img (Integer (Budget_MS)));
+            end if;
+            TT_Probe (TT, Chess.Engine.Zobrist.Hash (Pos), E, TFound);
+            if TFound and then E.Depth >= Depth then
+               Append (" score cp " & Img (E.Score));
+            end if;
+            Extract_PV (TT, Pos, Max_PV_Len, PV, PV_Len);
+            if PV_Len > 0 then
+               Append (" pv");
+               Walk := Pos;
+               for J in 0 .. PV_Len - 1 loop
+                  Move_To_UCI_In (Walk, PV (J), Buf, BLen);
+                  Append (" " & Buf (1 .. BLen));
+                  Apply_Move (Walk, PV (J));
+               end loop;
+            end if;
+            Put_Line (Info (1 .. Info_Len));
+
             Move_To_UCI_In (Pos, M, Buf, BLen);
-            Put_Line ("info string book move");
             Put_Line ("bestmove " & Buf (1 .. BLen));
-            return;
-         end if;
-
-         -- Optional info line: root score read back from the TT
-         -- (root entries are stored as exact scores; mate scores are
-         -- not stored, so no score is printed for them), plus the PV.
-         Info := [others => ' '];
-         Append ("info depth " & Img (Integer (Depth)));
-         TT_Probe (TT, Chess.Engine.Zobrist.Hash (Pos), E, TFound);
-         if TFound and then E.Depth >= Depth then
-            Append (" score cp " & Img (E.Score));
-         end if;
-         Extract_PV (TT, Pos, Max_PV_Len, PV, PV_Len);
-         if PV_Len > 0 then
-            Append (" pv");
-            Walk := Pos;
-            for J in 0 .. PV_Len - 1 loop
-               Move_To_UCI_In (Walk, PV (J), Buf, BLen);
-               Append (" " & Buf (1 .. BLen));
-               Apply_Move (Walk, PV (J));
-            end loop;
-         end if;
-         Put_Line (Info (1 .. Info_Len));
-
-         Move_To_UCI_In (Pos, M, Buf, BLen);
-         Put_Line ("bestmove " & Buf (1 .. BLen));
+         end;
       end;
    end Handle_Go;
 

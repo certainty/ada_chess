@@ -12,5 +12,4 @@ is
       C.Engine_Depth := Depth;
       return C;
    end Engine_Config;
-
 end Ui.Config;

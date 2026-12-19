@@ -33,6 +33,7 @@ with Chess;
 with Chess.Engine;
 with Chess.Engine.Search;
 with Chess.Engine.Zobrist;
+with Chess.Polyglot;
 with Chess.SAN;
 with Ui.Board_View;
 with Ui.Resources;
@@ -191,6 +192,8 @@ package body Ui.Gui is
       History_Count : Natural := 0;
       Result        : Game_Result_Type := Ongoing;
       TT            : Chess.Engine.Search.TT_Type;
+      Book          : Chess.Polyglot.Book_Data;
+      Book_Valid    : Boolean := False;
    end record;
 
    type Game_State_Access is access Game_State;
@@ -493,11 +496,13 @@ package body Ui.Gui is
          end if;
       end Handle_Input;
 
-      -- Synchronous engine search for the engine's side (Dark, Player_B).
-      -- Waits for any in-progress move animation to finish first.
+      -- Engine turn: check the opening book first, then fall back to
+      -- time-budgeted iterative deepening. Waits for any in-progress
+      -- move animation to finish first.
       procedure Handle_Engine_Turn is
-         M  : Move_Type;
-         OK : Boolean;
+         M            : Move_Type;
+         OK           : Boolean;
+         Depth_Reached : Natural;
       begin
          if not Cfg.Vs_Engine
            or else State.Pos.Side_To_Move /= Player_B
@@ -506,8 +511,23 @@ package body Ui.Gui is
          then
             return;
          end if;
-         Chess.Engine.Search.Best_Move
-           (State.TT, State.Pos, Cfg.Engine_Depth, M, OK);
+
+         -- Check the opening book first.
+         OK := False;
+         if Cfg.Use_Book and then State.Book_Valid then
+            Chess.Polyglot.Lookup_Book_Move (State.Pos, State.Book, M, OK);
+            if OK and then not Is_Legal_Move (State.Pos, M) then
+               OK := False;  -- corrupt book entry: fall back to search
+            end if;
+         end if;
+
+         -- Fall back to time-budgeted iterative deepening.
+         if not OK then
+            Chess.Engine.Search.Best_Move_Iterative
+              (State.TT, State.Pos, Cfg.Engine_Depth,
+               Cfg.Engine_Time_MS, M, OK, Depth_Reached);
+         end if;
+
          if OK then
             Apply_And_Record (M);
          end if;
@@ -773,6 +793,21 @@ package body Ui.Gui is
       Chess.Engine.Search.Init_TT (State.TT);
       Sync_View (State.View, State.Pos);
       Update_Status;
+
+      -- Load the opening book if enabled. Silently ignored if the
+      -- file does not exist or fails to parse.
+      if Cfg.Use_Book then
+         declare
+            Book_OK : Boolean;
+         begin
+            Chess.Polyglot.Read_Book ("books/openings.bin", State.Book, Book_OK);
+            State.Book_Valid := Book_OK and then State.Book.Valid
+              and then State.Book.Count > 0;
+         exception
+            when others =>
+               State.Book_Valid := False;
+         end;
+      end if;
 
       -- Without a ready window there is nothing to show; skip the loop
       -- rather than calling into a half-initialized raylib. The window

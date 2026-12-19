@@ -20,7 +20,9 @@ is
       Dark_Color   : Raylib.Color;
       Light_Color  : Raylib.Color;
       Vs_Engine    : Boolean;   -- False: human vs human; True: engine plays Dark
-      Engine_Depth : Positive;  -- search depth for the engine's moves
+      Engine_Depth : Positive;  -- max search depth for the engine's moves
+      Engine_Time_MS : Positive; -- time budget per engine move (milliseconds)
+      Use_Book     : Boolean;   -- check Polyglot opening book before searching
    end record;
 
    -- Board pixel dimension (squares plus both border strips).
@@ -36,14 +38,16 @@ is
 
    -- The default configuration: human vs human, standard theme.
    Default_Config : constant Config_Type :=
-     (Square_Size  => 60,
-      Border_Size  => 30,
-      Panel_Width  => 255,
-      Sprite_Size  => 45,
-      Dark_Color   => (110, 127, 92, 255),
-      Light_Color  => (228, 223, 170, 255),
-      Vs_Engine    => False,
-      Engine_Depth => 3);
+     (Square_Size     => 60,
+      Border_Size     => 30,
+      Panel_Width     => 255,
+      Sprite_Size     => 45,
+      Dark_Color      => (110, 127, 92, 255),
+      Light_Color     => (228, 223, 170, 255),
+      Vs_Engine       => False,
+      Engine_Depth    => 3,
+      Engine_Time_MS  => 1000,
+      Use_Book        => True);
 
    -- Duration of a piece move animation in seconds.
    Move_Animation_Duration : constant Float := 0.25;

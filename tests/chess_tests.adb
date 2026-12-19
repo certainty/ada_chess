@@ -136,6 +136,18 @@ package body Chess_Tests is
       Assert (Natural (Perft (Pos, 4)) = 43238, "pos3 perft(4) = 43238");
    end Test_Perft_Pos3;
 
+   procedure Test_Perft_Pos4 (T : in out Test) is
+      pragma Unreferenced (T);
+      Pos : Position_Type;
+   begin
+      -- Position 4: tests promotions, castling rights, checks
+      -- FEN: r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1
+      From_FEN ("r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1", Pos);
+      Assert (Natural (Perft (Pos, 1)) = 6, "pos4 perft(1) = 6");
+      Assert (Natural (Perft (Pos, 2)) = 264, "pos4 perft(2) = 264");
+      Assert (Natural (Perft (Pos, 3)) = 9467, "pos4 perft(3) = 9467");
+   end Test_Perft_Pos4;
+
    procedure Test_FEN_Parse (T : in out Test) is
       pragma Unreferenced (T);
       Pos   : Position_Type;

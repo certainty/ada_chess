@@ -22,6 +22,7 @@ procedure Test_Runner is
       Ret.Add_Test (Caller.Create ("Perft_Startpos", Chess_Tests.Test_Perft_Startpos'Access));
       Ret.Add_Test (Caller.Create ("Perft_Kiwipete", Chess_Tests.Test_Perft_Kiwipete'Access));
       Ret.Add_Test (Caller.Create ("Perft_Pos3", Chess_Tests.Test_Perft_Pos3'Access));
+      Ret.Add_Test (Caller.Create ("Perft_Pos4", Chess_Tests.Test_Perft_Pos4'Access));
       Ret.Add_Test (Caller.Create ("FEN_Parse", Chess_Tests.Test_FEN_Parse'Access));
       Ret.Add_Test (Caller.Create ("SAN", Chess_Tests.Test_SAN'Access));
       Ret.Add_Test (Caller.Create ("Eval", Chess_Tests.Test_Eval'Access));

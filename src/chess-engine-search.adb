@@ -295,6 +295,24 @@ is
    -- Negamax with alpha-beta pruning and transposition table
    ---------------------------------------------------------------------------
 
+   -- Null move reduction: depth reduction for null move pruning.
+   Null_Move_R : constant := 2;
+
+   -- Minimum depth for null move pruning to apply.
+   Null_Move_Min_Depth : constant := 3;
+
+   -- Whether the side to move has non-pawn material (required for
+   -- null move pruning -- Avoids zugzwang false positives in endgames).
+   function Has_Non_Pawn_Material
+     (Pos   : Position_Type;
+      Color : Color_Type) return Boolean
+   is
+      B : constant Bitboards_Type := Boards_For (Pos, Color);
+   begin
+      return B.Knights /= 0 or else B.Bishops /= 0
+        or else B.Rooks /= 0 or else B.Queens /= 0;
+   end Has_Non_Pawn_Material;
+
    -- Fail-hard: the returned score is clamped to the (Alpha, Beta)
    -- window. Mate scores and terminal nodes (mate / stalemate) are not
    -- stored in the TT.
@@ -358,6 +376,34 @@ is
             Score := 0;
          end if;
          return;
+      end if;
+
+      -- Null move pruning: when not in check, at sufficient depth, and
+      -- with non-pawn material, try passing the turn. If the reduced-
+      -- depth search still fails high, the position is strong enough
+      -- that we can prune without searching moves.
+      if Depth >= Null_Move_Min_Depth
+        and then not Is_In_Check (Pos, Player_Color (Pos.Side_To_Move))
+        and then Has_Non_Pawn_Material
+          (Pos, Player_Color (Pos.Side_To_Move))
+      then
+         declare
+            Null_Pos   : Position_Type := Pos;
+            Null_Score : Integer;
+         begin
+            -- Apply null move: flip side, clear en passant.
+            Null_Pos.Side_To_Move := Flip_Player (Null_Pos.Side_To_Move);
+            Null_Pos.En_Passant_Valid := False;
+            Negamax
+              (TT, Null_Pos, Ply + 1,
+               Depth - 1 - Null_Move_R,
+               -Beta, -Beta + 1, Null_Score);
+            Null_Score := -Null_Score;
+            if Null_Score >= Beta then
+               Score := Beta;
+               return;
+            end if;
+         end;
       end if;
 
       -- Even an entry too shallow for a cutoff still provides its best

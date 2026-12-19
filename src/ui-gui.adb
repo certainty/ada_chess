@@ -768,6 +768,9 @@ package body Ui.Gui is
          DrawTextEx (Res.UI_Font, "click a target to move.",
                      Vec (Board_Dim (Cfg) + 10, Board_Dim (Cfg) - 28),
                      12.0, 1.0, GRAY);
+         DrawTextEx (Res.UI_Font, "Press F to flip board.",
+                     Vec (Board_Dim (Cfg) + 10, Board_Dim (Cfg) - 12),
+                     12.0, 1.0, GRAY);
       end Draw_Panel;
 
       -- Game over message centered over the board.
@@ -815,6 +818,15 @@ package body Ui.Gui is
       if Win.Ready then
          while not WindowShouldClose loop
             Update_Animation;
+
+            -- Flip board orientation with the F key.
+            if IsKeyPressed (KEY_F) then
+               case State.View.Orientation is
+                  when Light_Bottom => State.View.Orientation := Dark_Bottom;
+                  when Dark_Bottom  => State.View.Orientation := Light_Bottom;
+               end case;
+            end if;
+
             Handle_Input;
             Handle_Engine_Turn;
 

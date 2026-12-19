@@ -29,6 +29,7 @@
 with Ada.Finalization;
 with Interfaces.C;
 with Raylib;
+with Raylib.GUI;
 with Chess;
 with Chess.Engine;
 with Chess.Engine.Search;
@@ -47,9 +48,11 @@ package body Ui.Gui is
    use Ui.Config;
 
    package C renames Interfaces.C;
+   package GUI renames Raylib.GUI;
 
    use type C.C_float;
    use type C.C_bool;
+   use type C.int;
    use type Interfaces.Unsigned_64;
 
    ---------------------------------------------------------------------------
@@ -63,6 +66,14 @@ package body Ui.Gui is
    Ring_Color     : constant Color := (180, 60, 60, 140);
    Panel_Bg       : constant Color := (40, 40, 40, 255);
    Overlay_Bg     : constant Color := (0, 0, 0, 180);
+
+   -- Control panel layout: raygui rows stacked vertically in the
+   -- right-hand panel, inside a "Controls" group box.
+   Group_Top          : constant := 8;   -- y of the group box
+   Control_Top        : constant := 30;  -- y of the first row (title above)
+   Control_Row_Height : constant := 24;
+   Control_Gap        : constant := 8;
+   Group_Bottom_Pad   : constant := 10;
 
    Max_Plies : constant := 2048;  -- move history capacity
 
@@ -191,6 +202,8 @@ package body Ui.Gui is
       History       : SAN_History_Array;
       History_Count : Natural := 0;
       Result        : Game_Result_Type := Ongoing;
+      Resigned      : Boolean := False;  -- set by the Resign button
+      Resign_Loser  : Player_Type := Player_A;
       TT            : Chess.Engine.Search.TT_Type;
       Book          : Chess.Polyglot.Book_Data;
       Book_Valid    : Boolean := False;
@@ -291,18 +304,55 @@ package body Ui.Gui is
    -- Main entry point
    ---------------------------------------------------------------------------
 
-   procedure Run_GUI (Cfg : Config_Type := Default_Config) is
+   procedure Run_GUI (Initial_Cfg : Config_Type := Default_Config) is
       -- Declaration order is significant: the window initializes first
       -- (resources need its GL context), and finalization runs in reverse
       -- order at scope exit, so the resources are unloaded before the
       -- window closes -- on normal exit and on exception exit alike.
       Title : aliased constant String := "Ada Chess";
+      -- Mutable copy of the initial configuration: the control panel
+      -- updates the engine mode, strength and book settings at runtime,
+      -- and the engine turn reads them fresh on every move.
+      Cfg   : Config_Type := Initial_Cfg;
       Win   : Window_Type
         (Width  => C.int (Window_Width (Cfg)),
          Height => C.int (Window_Height (Cfg)),
          Title  => Title'Access);
       Res   : Ui.Resources.Resources_Type;
       State : constant Game_State_Access := new Game_State;
+
+      -- Best-effort reverse mapping of the initial engine settings to
+      -- a strength level for the spinner: the level whose preset
+      -- matches the initial depth/time/book, defaulting to 5 (club
+      -- player) when nothing matches exactly.
+      function Detect_Level return Positive is
+      begin
+         for L in 1 .. 10 loop
+            declare
+               Preset : constant Config_Type := Level_Config (L);
+            begin
+               if Preset.Engine_Depth = Cfg.Engine_Depth
+                 and then Preset.Engine_Time_MS = Cfg.Engine_Time_MS
+                 and then Preset.Use_Book = Cfg.Use_Book
+               then
+                  return L;
+               end if;
+            end;
+         end loop;
+         return 5;
+      end Detect_Level;
+
+      -- raygui control state, persistent across frames: the controls
+      -- read and update these through access parameters while drawing.
+      Engine_Toggle : aliased C.C_bool := C.C_bool (Cfg.Vs_Engine);
+      Book_Toggle   : aliased C.C_bool := C.C_bool (Cfg.Use_Book);
+      Level_Value   : aliased C.int := C.int (Detect_Level);
+      Spinner_Edit  : C.C_bool := C.C_bool (False);
+
+      -- The game is over when the engine reports a result or the human
+      -- resigned via the control panel.
+      function Game_Over return Boolean is
+        (State.Result /= Ongoing or else State.Resigned);
 
       -- Recompute the game result after each move.
       --
@@ -439,6 +489,95 @@ package body Ui.Gui is
          end if;
       end Update_Animation;
 
+      -- Load the opening book on demand: at startup when the book is
+      -- enabled, and later whenever the user enables it via the control
+      -- panel. Silently ignored if the file does not exist or fails to
+      -- parse; the engine then falls back to search.
+      procedure Ensure_Book_Loaded is
+         Book_OK : Boolean;
+      begin
+         if State.Book_Valid then
+            return;
+         end if;
+         Chess.Polyglot.Read_Book
+           ("books/openings.bin", State.Book, Book_OK);
+         State.Book_Valid := Book_OK and then State.Book.Valid
+           and then State.Book.Count > 0;
+      exception
+         when others =>
+            State.Book_Valid := False;
+      end Ensure_Book_Loaded;
+
+      -- Apply an engine strength level (1-10) to the mutable config,
+      -- using the same presets as Ui.Config.Level_Config. Takes effect
+      -- on the next engine turn; the book toggle follows the preset.
+      procedure Apply_Level (Level : Integer) is
+         Clamped : constant Integer :=
+           Integer'Max (1, Integer'Min (10, Level));
+         Preset  : constant Config_Type :=
+           Level_Config (Positive (Clamped));
+      begin
+         Cfg.Engine_Depth   := Preset.Engine_Depth;
+         Cfg.Engine_Time_MS := Preset.Engine_Time_MS;
+         Cfg.Use_Book       := Preset.Use_Book;
+         Book_Toggle        := C.C_bool (Preset.Use_Book);
+         if Cfg.Use_Book then
+            Ensure_Book_Loaded;
+         end if;
+      end Apply_Level;
+
+      -- Flip the board orientation (F key and Flip Board button).
+      procedure Flip_Orientation is
+      begin
+         case State.View.Orientation is
+            when Light_Bottom => State.View.Orientation := Dark_Bottom;
+            when Dark_Bottom  => State.View.Orientation := Light_Bottom;
+         end case;
+      end Flip_Orientation;
+
+      -- New Game: back to the start position, clear the move history,
+      -- the repetition history (part of Pos) and the transposition
+      -- table. The opening book is static data and stays loaded; the
+      -- view keeps its orientation.
+      procedure Reset_Game is
+      begin
+         State.Pos           := Start_Position;
+         State.History_Count := 0;
+         State.Result        := Ongoing;
+         State.Resigned      := False;
+         State.Resign_Loser  := Player_A;
+         Chess.Engine.Search.Init_TT (State.TT);
+         Sync_View (State.View, State.Pos);
+         Update_Status;
+      end Reset_Game;
+
+      -- Resign: end the game immediately, showing the result overlay.
+      -- In engine mode the human (Light) resigns; in human vs human
+      -- the side to move resigns.
+      procedure Do_Resign is
+      begin
+         if Game_Over then
+            return;
+         end if;
+         State.Resigned := True;
+         if Cfg.Vs_Engine then
+            State.Resign_Loser := Player_A;
+         else
+            State.Resign_Loser := State.Pos.Side_To_Move;
+         end if;
+         State.View.Animation_Active := False;
+         Clear_Selection (State.View);
+      end Do_Resign;
+
+      function Resign_Message return String is
+      begin
+         if State.Resign_Loser = Player_A then
+            return "Light resigns - Dark wins";
+         else
+            return "Dark resigns - Light wins";
+         end if;
+      end Resign_Message;
+
       -- Click-to-move input (ported from handleInput in UI/Gui.hs,
       -- without the drag-and-drop part). Board contents are read from
       -- the view model; the engine is only consulted to materialize moves.
@@ -450,7 +589,7 @@ package body Ui.Gui is
          M     : Move_Type;
          OK    : Boolean;
       begin
-         if State.Result /= Ongoing then
+         if Game_Over then
             return;  -- game over
          end if;
          if State.View.Animation_Active then
@@ -506,7 +645,7 @@ package body Ui.Gui is
       begin
          if not Cfg.Vs_Engine
            or else State.Pos.Side_To_Move /= Player_B
-           or else State.Result /= Ongoing
+           or else Game_Over
            or else State.View.Animation_Active
          then
             return;
@@ -712,25 +851,126 @@ package body Ui.Gui is
          end loop;
       end Draw_Borders;
 
-      -- Move history panel on the right side of the board.
+      -- Height of the "Controls" group box: title strip, one row per
+      -- visible control, gaps, and bottom padding. The engine-specific
+      -- rows (level spinner, book toggle) only exist in engine mode.
+      function Controls_Group_Height return Integer is
+         Rows : constant Integer := (if Cfg.Vs_Engine then 5 else 3);
+      begin
+         return Control_Top - Group_Top
+           + Rows * Control_Row_Height
+           + (Rows - 1) * Control_Gap
+           + Group_Bottom_Pad;
+      end Controls_Group_Height;
+
+      -- raygui control panel. raygui controls are immediate-mode: each
+      -- call both renders the control and processes its input, so this
+      -- runs inside the draw loop once per frame and the actions below
+      -- take effect the same frame the user clicks. The controls live
+      -- outside the board area, so board input never conflicts.
+      procedure Draw_Controls is
+         PX        : constant Integer := Board_Dim (Cfg);
+         Ctrl_X    : constant Integer := PX + 16;
+         Ctrl_W    : constant Integer := Cfg.Panel_Width - 32;
+         Half_W    : constant Integer := (Ctrl_W - Control_Gap) / 2;
+         Y         : Integer := Control_Top;
+         Old_Level : C.int;
+         Unused    : C.int;
+         pragma Unreferenced (Unused);
+      begin
+         -- Group box behind the controls; drawn first because it paints
+         -- the background the controls sit on.
+         Unused := GUI.GuiGroupBox
+           (Rect (PX + 6, Group_Top, Cfg.Panel_Width - 12,
+                  Controls_Group_Height),
+            "Controls");
+
+         -- Row 1: New Game | Flip Board.
+         if GUI.GuiButton
+           (Rect (Ctrl_X, Y, Half_W, Control_Row_Height), "New Game") = 1
+         then
+            Reset_Game;
+         end if;
+         if GUI.GuiButton
+           (Rect (Ctrl_X + Half_W + Control_Gap, Y,
+                  Ctrl_W - Half_W - Control_Gap, Control_Row_Height),
+            "Flip Board") = 1
+         then
+            Flip_Orientation;
+         end if;
+         Y := Y + Control_Row_Height + Control_Gap;
+
+         -- Row 2: engine mode toggle. raygui flips Engine_Toggle
+         -- through the access parameter on click; sync the config.
+         if GUI.GuiToggle
+           (Rect (Ctrl_X, Y, Ctrl_W, Control_Row_Height),
+            "Engine plays Dark", Engine_Toggle'Access) = 1
+         then
+            Cfg.Vs_Engine := Boolean (Engine_Toggle);
+         end if;
+         Y := Y + Control_Row_Height + Control_Gap;
+
+         if Cfg.Vs_Engine then
+            -- Row 3: strength spinner (1-10). The spinner updates
+            -- Level_Value through the access parameter; a return of 1
+            -- asks to toggle the value-box edit mode.
+            Old_Level := Level_Value;
+            if GUI.GuiSpinner
+              (Rect (Ctrl_X, Y, Ctrl_W, Control_Row_Height),
+               "Level", Level_Value'Access, 1, 10, Spinner_Edit) = 1
+            then
+               Spinner_Edit := not Spinner_Edit;
+            end if;
+            if Level_Value /= Old_Level then
+               Apply_Level (Integer (Level_Value));
+            end if;
+            Y := Y + Control_Row_Height + Control_Gap;
+
+            -- Row 4: opening book toggle.
+            if GUI.GuiToggle
+              (Rect (Ctrl_X, Y, Ctrl_W, Control_Row_Height),
+               "Opening book", Book_Toggle'Access) = 1
+            then
+               Cfg.Use_Book := Boolean (Book_Toggle);
+               if Cfg.Use_Book then
+                  Ensure_Book_Loaded;
+               end if;
+            end if;
+            Y := Y + Control_Row_Height + Control_Gap;
+         end if;
+
+         -- Last row: resign.
+         if GUI.GuiButton
+           (Rect (Ctrl_X, Y, Ctrl_W, Control_Row_Height), "Resign") = 1
+         then
+            Do_Resign;
+         end if;
+      end Draw_Controls;
+
+      -- Right-hand panel: raygui controls at the top, mode and engine
+      -- info below them, move history in the middle, hints at the
+      -- bottom.
       procedure Draw_Panel is
          Line_Height : constant := 22;
          Font_Size   : constant := 16.0;
-         Start_Y     : constant := 40;
-         Max_Lines   : constant Integer :=
-           (Board_Dim (Cfg) - Start_Y - 60) / Line_Height;
+         PX          : constant Integer := Board_Dim (Cfg);
+         Info_Y      : constant Integer :=
+           Group_Top + Controls_Group_Height + 8;
+         Start_Y     : Integer;
+         Max_Lines   : Integer;
          Pair_Count  : Natural;
          First_Pair  : Natural;
          Y           : Integer;
       begin
          DrawRectangleRec
-           (Rect (Board_Dim (Cfg), 0, Cfg.Panel_Width, Board_Dim (Cfg)),
-            Panel_Bg);
+           (Rect (PX, 0, Cfg.Panel_Width, Board_Dim (Cfg)), Panel_Bg);
 
-         -- header: game mode
+         Draw_Controls;
+
+         -- header: game mode and engine settings, under the controls
          if Cfg.Vs_Engine then
             DrawTextEx (Res.UI_Font, "Human (Light) vs Engine (Dark)",
-                        Vec (Board_Dim (Cfg) + 10, 12), 14.0, 1.0, GRAY);
+                        Vec (PX + 10, Info_Y), 14.0, 1.0, GRAY);
             declare
                Info : constant String :=
                  "Depth " & Num_Image (Cfg.Engine_Depth)
@@ -738,14 +978,18 @@ package body Ui.Gui is
                  & (if Cfg.Use_Book then " book" else "");
             begin
                DrawTextEx (Res.UI_Font, Info,
-                           Vec (Board_Dim (Cfg) + 10, 30), 12.0, 1.0, DARKGRAY);
+                           Vec (PX + 10, Info_Y + 16), 12.0, 1.0,
+                           DARKGRAY);
             end;
+            Start_Y := Info_Y + 36;
          else
             DrawTextEx (Res.UI_Font, "Human vs Human",
-                        Vec (Board_Dim (Cfg) + 10, 12), 14.0, 1.0, GRAY);
+                        Vec (PX + 10, Info_Y), 14.0, 1.0, GRAY);
+            Start_Y := Info_Y + 22;
          end if;
 
          -- move pairs, scrolled to show the most recent
+         Max_Lines := (Board_Dim (Cfg) - Start_Y - 60) / Line_Height;
          Pair_Count := (State.History_Count + 1) / 2;
          if Pair_Count > Max_Lines then
             First_Pair := Pair_Count - Max_Lines;
@@ -756,41 +1000,43 @@ package body Ui.Gui is
          for P in First_Pair .. Pair_Count - 1 loop
             Y := Start_Y + (P - First_Pair) * Line_Height;
             DrawTextEx (Res.UI_Font, Num_Image (Natural (P + 1)) & ".",
-                        Vec (Board_Dim (Cfg) + 10, Y), Font_Size, 1.0,
-                        LIGHTGRAY);
+                        Vec (PX + 10, Y), Font_Size, 1.0, LIGHTGRAY);
             if 2 * P < State.History_Count then
                DrawTextEx (Res.UI_Font, Trim_SAN (State.History (2 * P)),
-                           Vec (Board_Dim (Cfg) + 45, Y), Font_Size, 1.0,
-                           WHITE);
+                           Vec (PX + 45, Y), Font_Size, 1.0, WHITE);
             end if;
             if 2 * P + 1 < State.History_Count then
-               DrawTextEx (Res.UI_Font, Trim_SAN (State.History (2 * P + 1)),
-                           Vec (Board_Dim (Cfg) + 125, Y), Font_Size, 1.0,
-                           WHITE);
+               DrawTextEx
+                 (Res.UI_Font, Trim_SAN (State.History (2 * P + 1)),
+                  Vec (PX + 125, Y), Font_Size, 1.0, WHITE);
             end if;
          end loop;
 
          -- hint at the bottom of the panel
          DrawTextEx (Res.UI_Font, "Click a piece to select,",
-                     Vec (Board_Dim (Cfg) + 10, Board_Dim (Cfg) - 44),
+                     Vec (PX + 10, Board_Dim (Cfg) - 44),
                      12.0, 1.0, GRAY);
          DrawTextEx (Res.UI_Font, "click a target to move.",
-                     Vec (Board_Dim (Cfg) + 10, Board_Dim (Cfg) - 28),
+                     Vec (PX + 10, Board_Dim (Cfg) - 28),
                      12.0, 1.0, GRAY);
          DrawTextEx (Res.UI_Font, "Press F to flip board.",
-                     Vec (Board_Dim (Cfg) + 10, Board_Dim (Cfg) - 12),
+                     Vec (PX + 10, Board_Dim (Cfg) - 12),
                      12.0, 1.0, GRAY);
       end Draw_Panel;
 
-      -- Game over message centered over the board.
+      -- Game over message centered over the board: the engine-reported
+      -- result, or the resignation from the control panel.
       procedure Draw_Result_Overlay is
          Font_Size : constant := 28.0;
       begin
-         if State.Result = Ongoing then
+         if not Game_Over then
             return;
          end if;
          declare
-            Msg    : constant String := Result_Message (State.Result);
+            Msg    : constant String :=
+              (if State.Resigned
+               then Resign_Message
+               else Result_Message (State.Result));
             Text_W : constant Integer := Msg'Length * 17;
             X      : constant Integer := (Board_Dim (Cfg) - Text_W) / 2;
             Y      : constant Integer := Board_Dim (Cfg) / 2 - 24;
@@ -809,31 +1055,27 @@ package body Ui.Gui is
       -- Load the opening book if enabled. Silently ignored if the
       -- file does not exist or fails to parse.
       if Cfg.Use_Book then
-         declare
-            Book_OK : Boolean;
-         begin
-            Chess.Polyglot.Read_Book ("books/openings.bin", State.Book, Book_OK);
-            State.Book_Valid := Book_OK and then State.Book.Valid
-              and then State.Book.Count > 0;
-         exception
-            when others =>
-               State.Book_Valid := False;
-         end;
+         Ensure_Book_Loaded;
       end if;
 
       -- Without a ready window there is nothing to show; skip the loop
       -- rather than calling into a half-initialized raylib. The window
       -- and resources still finalize (as no-ops) at scope exit.
       if Win.Ready then
+         -- raygui default style, once at startup; use the UI font so
+         -- the controls match the rest of the panel text.
+         GUI.GuiLoadStyleDefault;
+         if Res.Loaded then
+            GUI.GuiSetFont (Res.UI_Font);
+         end if;
+         GUI.GuiSetStyle (GUI.DEFAULT, GUI.TEXT_SIZE, 16);
+
          while not WindowShouldClose loop
             Update_Animation;
 
             -- Flip board orientation with the F key.
             if IsKeyPressed (KEY_F) then
-               case State.View.Orientation is
-                  when Light_Bottom => State.View.Orientation := Dark_Bottom;
-                  when Dark_Bottom  => State.View.Orientation := Light_Bottom;
-               end case;
+               Flip_Orientation;
             end if;
 
             Handle_Input;

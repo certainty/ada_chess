@@ -26,10 +26,12 @@ is
 
    -- Run the GUI main loop until the window is closed.
    --
-   -- Cfg describes the layout, theme and game mode; see Ui.Config
-   -- for the defaults (human vs human) and Engine_Config (the engine
-   -- plays Dark).
+   -- Initial_Cfg describes the layout, theme and initial game mode; see
+   -- Ui.Config for the defaults (human vs human) and Engine_Config (the
+   -- engine plays Dark). The GUI keeps a mutable copy: the raygui
+   -- control panel changes the engine mode, strength level and opening
+   -- book at runtime.
    procedure Run_GUI
-     (Cfg : Ui.Config.Config_Type := Ui.Config.Default_Config);
+     (Initial_Cfg : Ui.Config.Config_Type := Ui.Config.Default_Config);
 
 end Ui.Gui;

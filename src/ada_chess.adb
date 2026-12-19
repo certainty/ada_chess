@@ -7,6 +7,7 @@ with Chess.Engine.Search;
 with Chess.Engine.Zobrist;
 with Chess.Polyglot;
 with Chess.UCI;
+with Ui.Gui;
 with Interfaces;
 
 procedure Ada_Chess is
@@ -208,6 +209,14 @@ begin
    then
       Chess.UCI.Run_UCI;
    elsif Ada.Command_Line.Argument_Count >= 1
+     and then Ada.Command_Line.Argument (1) = "--gui"
+   then
+      Ui.Gui.Run_GUI;
+   elsif Ada.Command_Line.Argument_Count >= 1
+     and then Ada.Command_Line.Argument (1) = "--gui-engine"
+   then
+      Ui.Gui.Run_GUI (Vs_Engine => True);
+   elsif Ada.Command_Line.Argument_Count >= 1
      and then Ada.Command_Line.Argument (1) = "--test-ep"
    then
       Test_En_Passant;
@@ -239,8 +248,7 @@ begin
                                & Unsigned_64'Image (Nodes));
       end;
    else
-      Pos := Start_Position;
-      Legal_Moves (Pos, Moves, Count);
-      Ada.Text_IO.Put_Line ("Legal moves from start:" & Natural'Image (Count));
+      --  No arguments: launch the GUI (human vs human).
+      Ui.Gui.Run_GUI;
    end if;
 end Ada_Chess;

@@ -9,11 +9,12 @@
 
 with Interfaces;
 
-package Chess.Bitboards
+package Chess.Engine.Bitboards
    with SPARK_Mode => On
 is
 
-   subtype Bitboard is Interfaces.Unsigned_64;
+   -- Bitboard type is defined in the parent package Chess.Engine.
+   subtype Bitboard is Chess.Engine.Bitboard;
 
    use Interfaces;
    use type Interfaces.Unsigned_64;
@@ -185,4 +186,4 @@ private
    Ranks_From        : array (Natural range 0 .. 7) of Bitboard;
    Tables_Initialized : Boolean := False;
 
-end Chess.Bitboards;
+end Chess.Engine.Bitboards;

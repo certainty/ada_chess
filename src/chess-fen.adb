@@ -5,12 +5,12 @@
 -- through a package-level buffer read by Last_Error.
 ------------------------------------------------------------------------------
 
-with Chess.Bitboards;
+with Chess.Engine.Bitboards;
 
 package body Chess.FEN
    with SPARK_Mode => On
 is
-   use Chess.Bitboards;
+   use Chess.Engine.Bitboards;
 
    ---------------------------------------------------------------------------
    -- Error reporting

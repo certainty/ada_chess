@@ -1,4 +1,4 @@
-package body Chess.Bitboards
+package body Chess.Engine.Bitboards
    with SPARK_Mode => On
 is
 
@@ -291,4 +291,4 @@ is
       Tables_Initialized := True;
    end Initialize_Tables;
 
-end Chess.Bitboards;
+end Chess.Engine.Bitboards;

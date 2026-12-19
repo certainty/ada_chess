@@ -1,3 +1,5 @@
+with Chess.Engine.Bitboards;  use Chess.Engine.Bitboards;
+
 package body Chess.Engine
    with SPARK_Mode => On
 is

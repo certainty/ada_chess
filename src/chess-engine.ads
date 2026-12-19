@@ -8,15 +8,20 @@
 -- to preserve the original (e.g. in search).
 ------------------------------------------------------------------------------
 
-with Chess.Bitboards;
 with Interfaces;
 
 package Chess.Engine
    with SPARK_Mode => On
 is
 
-   use Chess.Bitboards;
    use Interfaces;
+
+   ---------------------------------------------------------------------------
+   -- Bitboard type: 64-bit board representation.
+   -- Bit i corresponds to square index i (a1=0, b1=1, ..., h8=63).
+   ---------------------------------------------------------------------------
+
+   subtype Bitboard is Unsigned_64;
 
    ---------------------------------------------------------------------------
    -- Bitboards for one color: one Unsigned_64 per piece kind.
@@ -87,10 +92,10 @@ is
    procedure Clear_Square (Pos : in out Position_Type; Sq : Square_Type);
 
    function Is_Empty (Pos : Position_Type; Sq : Square_Type) return Boolean is
-     (not Test_Bit (Pos.Occupied, Sq));
+     ((Pos.Occupied and Shift_Left (Bitboard'(1), Square_Index (Sq))) = 0);
 
    function Is_Occupied (Pos : Position_Type; Sq : Square_Type) return Boolean is
-     (Test_Bit (Pos.Occupied, Sq));
+     ((Pos.Occupied and Shift_Left (Bitboard'(1), Square_Index (Sq))) /= 0);
 
    -- Bitboards for a specific color.
    function Boards_For (Pos : Position_Type; Color : Color_Type) return Bitboards_Type is

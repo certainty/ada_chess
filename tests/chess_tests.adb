@@ -5,7 +5,7 @@
 
 with AUnit.Assertions;  use AUnit.Assertions;
 with Chess;
-with Chess.Bitboards;
+with Chess.Engine.Bitboards;
 with Chess.Engine;
 with Chess.Engine.Eval;
 with Chess.Engine.Search;
@@ -20,7 +20,7 @@ with Interfaces;        use Interfaces;
 package body Chess_Tests is
 
    use Chess;
-   use Chess.Bitboards;
+   use Chess.Engine.Bitboards;
    use Chess.Engine;
 
    ---------------------------------------------------------------------------

@@ -3,12 +3,12 @@
 -- Ported from Haskell Chess.Polyglot.Random and Chess.Engine.zobristHash.
 ------------------------------------------------------------------------------
 
-with Chess.Bitboards;
+with Chess.Engine.Bitboards;
 
 package body Chess.Engine.Zobrist
    with SPARK_Mode => On
 is
-   use Chess.Bitboards;
+   use Chess.Engine.Bitboards;
 
    ---------------------------------------------------------------------------
    -- Piece index into the Polyglot table: kindIndex * 2 + colorIndex

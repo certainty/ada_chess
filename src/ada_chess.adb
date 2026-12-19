@@ -205,6 +205,34 @@ begin
    Initialize;
 
    if Ada.Command_Line.Argument_Count >= 1
+     and then (Ada.Command_Line.Argument (1) = "--help"
+               or else Ada.Command_Line.Argument (1) = "-h")
+   then
+      Ada.Text_IO.Put_Line ("ada_chess - Ada chess engine with raylib GUI");
+      Ada.Text_IO.New_Line;
+      Ada.Text_IO.Put_Line ("Usage: ada_chess [OPTION]");
+      Ada.Text_IO.New_Line;
+      Ada.Text_IO.Put_Line ("Options:");
+      Ada.Text_IO.Put_Line ("  (no args)       Launch GUI, human vs human");
+      Ada.Text_IO.Put_Line ("  --gui           Launch GUI, human vs human");
+      Ada.Text_IO.Put_Line ("  --gui-engine    Launch GUI, human vs engine (default strength)");
+      Ada.Text_IO.Put_Line ("  --level N       Launch GUI vs engine at strength N (1-10)");
+      Ada.Text_IO.Put_Line ("  --uci           Run as UCI engine (for external GUIs)");
+      Ada.Text_IO.Put_Line ("  --perft N       Count leaf nodes at depth N from startpos");
+      Ada.Text_IO.Put_Line ("  --help, -h      Show this help");
+      Ada.Text_IO.New_Line;
+      Ada.Text_IO.Put_Line ("Strength levels (--level N):");
+      Ada.Text_IO.Put_Line ("   1  depth 1,   50ms, no book   (beginner)");
+      Ada.Text_IO.Put_Line ("   3  depth 2,  200ms, no book   (casual)");
+      Ada.Text_IO.Put_Line ("   5  depth 3,  500ms, book      (club)");
+      Ada.Text_IO.Put_Line ("   7  depth 5, 1000ms, book      (expert)");
+      Ada.Text_IO.Put_Line ("  10  depth 99, 5000ms, book     (full strength)");
+      Ada.Text_IO.New_Line;
+      Ada.Text_IO.Put_Line ("GUI controls:");
+      Ada.Text_IO.Put_Line ("  Click piece    Select / show legal targets");
+      Ada.Text_IO.Put_Line ("  Click target   Make move");
+      Ada.Text_IO.Put_Line ("  F              Flip board orientation");
+   elsif Ada.Command_Line.Argument_Count >= 1
      and then Ada.Command_Line.Argument (1) = "--uci"
    then
       Chess.UCI.Run_UCI;

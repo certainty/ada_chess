@@ -72,6 +72,7 @@ package body Ui.Gui is
    Group_Top          : constant := 8;   -- y of the group box
    Control_Top        : constant := 30;  -- y of the first row (title above)
    Control_Row_Height : constant := 24;
+   Control_Label_Height : constant := 16;  -- small label above spinner
    Control_Gap        : constant := 8;
    Group_Bottom_Pad   : constant := 10;
 
@@ -853,13 +854,17 @@ package body Ui.Gui is
 
       -- Height of the "Controls" group box: title strip, one row per
       -- visible control, gaps, and bottom padding. The engine-specific
-      -- rows (level spinner, book toggle) only exist in engine mode.
+      -- rows (level label + spinner, book toggle) only exist in engine
+      -- mode. The level label adds one extra row of Label_Height.
       function Controls_Group_Height return Integer is
          Rows : constant Integer := (if Cfg.Vs_Engine then 5 else 3);
+         Label_Extra : constant Integer :=
+           (if Cfg.Vs_Engine then Control_Label_Height else 0);
       begin
          return Control_Top - Group_Top
            + Rows * Control_Row_Height
            + (Rows - 1) * Control_Gap
+           + Label_Extra
            + Group_Bottom_Pad;
       end Controls_Group_Height;
 
@@ -911,13 +916,17 @@ package body Ui.Gui is
          Y := Y + Control_Row_Height + Control_Gap;
 
          if Cfg.Vs_Engine then
-            -- Row 3: strength spinner (1-10). The spinner updates
-            -- Level_Value through the access parameter; a return of 1
-            -- asks to toggle the value-box edit mode.
+            -- Row 3: strength spinner (1-10). Label drawn separately
+            -- above the spinner — GuiSpinner renders its text label to
+            -- the LEFT of the control bounds, which would overflow
+            -- into the board area.
+            Unused := GUI.GuiLabel
+              (Rect (Ctrl_X, Y, Ctrl_W, Control_Label_Height), "Level");
+            Y := Y + Control_Label_Height;
             Old_Level := Level_Value;
             if GUI.GuiSpinner
               (Rect (Ctrl_X, Y, Ctrl_W, Control_Row_Height),
-               "Level", Level_Value'Access, 1, 10, Spinner_Edit) = 1
+               "", Level_Value'Access, 1, 10, Spinner_Edit) = 1
             then
                Spinner_Edit := not Spinner_Edit;
             end if;

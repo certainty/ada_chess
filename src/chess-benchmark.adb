@@ -9,6 +9,7 @@
 
 with Ada.Text_IO;
 with Chess.Engine.Search;
+with Chess.Engine.Zobrist;
 with Chess.Polyglot;
 with Chess.UCI_Client;
 
@@ -37,9 +38,10 @@ package body Chess.Benchmark is
       Threads     : Positive) return Game_Result_Type
    is
       Pos        : Position_Type := Start_Position;
-      TT_Access  : constant access Chess.Engine.Search.TT_Type :=
+      Tracker    : Repetition_Tracker;
+      TT_Access  : Chess.Engine.Search.TT_Access_Type :=
         new Chess.Engine.Search.TT_Type;
-      Our_TT_Access : constant access Chess.Engine.Search.TT_Type :=
+      Our_TT_Access : Chess.Engine.Search.TT_Access_Type :=
         new Chess.Engine.Search.TT_Type;
       M          : Move_Type;
       OK         : Boolean;
@@ -48,9 +50,12 @@ package body Chess.Benchmark is
       Plies      : Natural := 0;
       Res        : Game_Result_Type;
       Side       : Color_Type;
+      Result     : Game_Result_Type;
    begin
       Chess.Engine.Search.Init_TT (Our_TT_Access.all);
       Chess.Engine.Search.Init_TT (TT_Access.all);
+      Reset_Tracker (Tracker);
+      Push_Key (Tracker, Chess.Engine.Zobrist.Hash (Pos));
 
       if Opp_Active then
          Chess.UCI_Client.New_Game (Opp);
@@ -59,6 +64,13 @@ package body Chess.Benchmark is
       loop
          Res := Game_Result (Pos);
          exit when Res /= Ongoing;
+
+         -- Check threefold repetition.
+         if Is_Threefold (Tracker, Chess.Engine.Zobrist.Hash (Pos)) then
+            Res := Draw_Repetition;
+            exit;
+         end if;
+
          exit when Plies >= Max_Game_Plies;
 
          Side := Player_Color (Pos.Side_To_Move);
@@ -95,26 +107,34 @@ package body Chess.Benchmark is
 
          if not OK then
             -- Engine failed to produce a move; adjudicate as draw.
-            return Stalemate;
+            Result := Stalemate;
+            exit;
          end if;
 
          if not Is_Legal_Move (Pos, M) then
             -- Illegal move from engine or opponent; adjudicate.
             if Side = Our_Color then
-               return Checkmate_Dark_Wins;
+               Result := Checkmate_Dark_Wins;
             else
-               return Checkmate_Light_Wins;
+               Result := Checkmate_Light_Wins;
             end if;
+            exit;
          end if;
 
+         Push_Key (Tracker, Chess.Engine.Zobrist.Hash (Pos));
          Apply_Move (Pos, M);
          Plies := Plies + 1;
       end loop;
 
       if Plies >= Max_Game_Plies then
-         return Draw_50_Move;  -- adjudicated draw (move limit)
+         Result := Draw_50_Move;  -- adjudicated draw (move limit)
+      elsif Res /= Ongoing then
+         Result := Res;
       end if;
-      return Res;
+
+      Chess.Engine.Search.Free_TT (TT_Access);
+      Chess.Engine.Search.Free_TT (Our_TT_Access);
+      return Result;
    end Play_Game;
 
    ---------------------------------------------------------------------------

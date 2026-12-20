@@ -8,7 +8,6 @@
 ------------------------------------------------------------------------------
 
 with Ada.Real_Time;
-with Ada.Unchecked_Deallocation;
 with Chess.Engine.Eval;
 with Chess.Engine.Zobrist;
 
@@ -816,9 +815,6 @@ is
    type Position_Access is access constant Position_Type;
    type Move_Array_Access is access all Move_Array;
    type Natural_Array_Access is access all Natural_Array;
-   type TT_Access_Type is access TT_Type;
-   procedure Free_TT is new Ada.Unchecked_Deallocation
-     (TT_Type, TT_Access_Type);
    procedure Free_Indices is new Ada.Unchecked_Deallocation
      (Natural_Array, Natural_Array_Access);
 
@@ -919,6 +915,8 @@ is
    end Search_Worker;
 
    type Worker_Access is access Search_Worker;
+   procedure Free_Worker is new Ada.Unchecked_Deallocation
+     (Search_Worker, Worker_Access);
 
    procedure Best_Move_Parallel
      (Pos           : Position_Type;
@@ -943,12 +941,13 @@ is
 
       if Num_Threads = 1 then
          declare
-            TT_Access : constant access TT_Type := new TT_Type;
+            TT_Access : TT_Access_Type := new TT_Type;
          begin
             Init_TT (TT_Access.all);
             Best_Move_Iterative
               (TT_Access.all, Pos, Max_Depth, Budget_MS,
                M, Success, Depth_Reached, Score);
+            Free_TT (TT_Access);
          end;
          return;
       end if;
@@ -960,7 +959,7 @@ is
 
       -- Order root moves using a temporary TT for TT-move priority.
       declare
-         Temp_TT : constant access TT_Type := new TT_Type;
+         Temp_TT : TT_Access_Type := new TT_Type;
       begin
          Init_TT (Temp_TT.all);
          Key := Chess.Engine.Zobrist.Hash (Pos);
@@ -970,6 +969,7 @@ is
          else
             Order_Moves (Pos, Temp_TT.all, 0, Moves, Count);
          end if;
+         Free_TT (Temp_TT);
       end;
 
       declare
@@ -1011,8 +1011,14 @@ is
          Collector.Wait_All;
          Collector.Get_Best (M, Score, Depth_Reached, Success);
 
-         -- Free the per-worker indices arrays (workers have submitted).
-         for W in Indices_Arr'Range loop
+         -- Wait for worker tasks to fully terminate, then free their
+         -- task objects (stacks) and indices arrays.  Without this,
+         -- each move leaks N task stacks.
+         for W in Workers'Range loop
+            while not Workers (W).all'Terminated loop
+               delay 0.001;
+            end loop;
+            Free_Worker (Workers (W));
             Free_Indices (Indices_Arr (W));
          end loop;
       end;

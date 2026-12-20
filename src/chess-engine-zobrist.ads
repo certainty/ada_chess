@@ -23,11 +23,6 @@ is
    -- Compute the Zobrist/Polyglot hash of a position.
    function Hash (Pos : Position_Type) return Interfaces.Unsigned_64;
 
-   -- Compute hash of current position and push it onto the history stack.
-   procedure Push_History (Pos : in out Position_Type)
-      with Pre => Pos.History_Count < Max_History,
-           Post => Pos.History_Count = Pos.History_Count'Old + 1;
-
 private
    -- piece index: kind * 2 + color (Dark=0, Light=1)
    -- Pawn=0, Knight=1, Bishop=2, Rook=3, Queen=4, King=5

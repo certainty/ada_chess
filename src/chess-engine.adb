@@ -27,9 +27,7 @@ is
       En_Passant_Valid => False,
       En_Passant_Target => (File => A, Rank => 1),
       Occupied         => 0,
-      Halfmove_Clock   => 0,
-      History          => [others => 0],
-      History_Count    => 0);
+      Halfmove_Clock   => 0);
 
    function Start_Position return Position_Type is
       Pos : Position_Type := Empty_Position (Player_A);
@@ -745,12 +743,6 @@ is
         and To = (File => C, Rank => Home_Rank);
       Is_EP := Is_En_Passant_Capture (Pos, To, Kind);
 
-      -- History push removed: the placeholder (storing 0) caused
-      -- Threefold_Repetition to falsely trigger after 2 plies.
-      -- Callers that need repetition detection should call
-      -- Chess.Engine.Zobrist.Push_History before Apply_Move.
-      -- TODO: proper Zobrist-integrated history tracking.
-
       -- Apply the basic move
       Clear_Square (Pos, From);
 
@@ -946,17 +938,43 @@ is
       return False;
    end Insufficient_Material;
 
-   function Threefold_Repetition (Pos : Position_Type) return Boolean is
-      -- TODO: Proper implementation requires Zobrist hashing of
-      -- positions pushed to History by callers via Push_History.
-      -- Currently disabled: the previous stub counted zero
-      -- placeholders and falsely triggered after 2 plies, ending
-      -- every game prematurely.  Draw detection falls back to
-      -- 50-move rule and insufficient material.
-      pragma Unreferenced (Pos);
+   ---------------------------------------------------------------------------
+   -- Repetition tracker implementations
+   ---------------------------------------------------------------------------
+
+   procedure Reset_Tracker (Tracker : out Repetition_Tracker) is
    begin
+      Tracker.Keys := [others => 0];
+      Tracker.Count := 0;
+   end Reset_Tracker;
+
+   procedure Push_Key
+     (Tracker : in out Repetition_Tracker;
+      Key     : Interfaces.Unsigned_64)
+   is
+   begin
+      if Tracker.Count < Max_Repetition_History then
+         Tracker.Keys (Tracker.Count) := Key;
+         Tracker.Count := Tracker.Count + 1;
+      end if;
+   end Push_Key;
+
+   function Is_Threefold
+     (Tracker : Repetition_Tracker;
+      Key     : Interfaces.Unsigned_64) return Boolean
+   is
+      Occurrences : Natural := 0;
+   begin
+      for I in 0 .. Tracker.Count - 1 loop
+         if Tracker.Keys (I) = Key then
+            Occurrences := Occurrences + 1;
+            if Occurrences >= 2 then
+               return True;
+            end if;
+         end if;
+      end loop;
       return False;
-   end Threefold_Repetition;
+   end Is_Threefold;
 
    function Game_Result (Pos : Position_Type) return Game_Result_Type is
       Moves : Move_Array;
@@ -981,10 +999,6 @@ is
 
       if Pos.Halfmove_Clock >= 100 then
          return Draw_50_Move;
-      end if;
-
-      if Threefold_Repetition (Pos) then
-         return Draw_Repetition;
       end if;
 
       return Ongoing;

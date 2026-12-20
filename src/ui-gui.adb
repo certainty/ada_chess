@@ -289,6 +289,7 @@ package body Ui.Gui is
       History       : SAN_History_Array;
       Move_History  : Move_History_Array;
       History_Count : Natural := 0;
+      Rep_Tracker   : Repetition_Tracker;
       Captured      : Captured_Array := [others => [others => 0]];
       Result        : Game_Result_Type := Ongoing;
       -- Evaluation for the eval bar, in centipawns from Light's
@@ -552,9 +553,8 @@ package body Ui.Gui is
       Task_TT : constant not null TT_Access :=
         new Chess.Engine.Search.TT_Type;
 
-      -- Generous stack: the search recurses with ~12 KB of locals per
-      -- ply (Position_Type carries a 1024-entry history array), so the
-      -- default task stack could overflow at full depth.
+      -- Generous stack: the search recurses deeply with significant
+      -- locals per ply, so the default task stack could overflow.
       task type Engine_Task_Type with Storage_Size => 8 * 1024 * 1024 is
          entry Start
            (Pos       : Position_Type;
@@ -694,28 +694,17 @@ package body Ui.Gui is
       end Clear_User_Arrows;
 
       -- Recompute the game result after each move.
-      --
-      -- Note on repetition: the engine's Threefold_Repetition is a
-      -- placeholder that counts zero history slots (Apply_Move records
-      -- slots whose hashes are "computed lazily by the caller via
-      -- Zobrist", but no caller ever filled them). Apply_And_Record
-      -- therefore fills each slot with the real pre-move hash, and the
-      -- actual threefold detection is done here against the current
-      -- position's hash.
+      -- Threefold repetition is detected via the Repetition_Tracker,
+      -- which Apply_And_Record fills with pre-move Zobrist hashes.
       procedure Update_Status is
          Current_Hash : Interfaces.Unsigned_64;
-         Repetitions  : Natural := 0;
       begin
          State.Result := Game_Result (State.Pos);
 
          Current_Hash := Chess.Engine.Zobrist.Hash (State.Pos);
-         for I in 0 .. State.Pos.History_Count - 1 loop
-            if State.Pos.History (I) = Current_Hash then
-               Repetitions := Repetitions + 1;
-            end if;
-         end loop;
-         -- Two prior occurrences plus the current one = threefold.
-         if State.Result = Ongoing and then Repetitions >= 2 then
+         if State.Result = Ongoing
+           and then Is_Threefold (State.Rep_Tracker, Current_Hash)
+         then
             State.Result := Draw_Repetition;
          end if;
 
@@ -805,7 +794,6 @@ package body Ui.Gui is
       is
          SAN_Buf   : SAN_String;
          Pre_Hash  : Interfaces.Unsigned_64;
-         Old_Count : Natural;
          Moved_Piece : Piece_Type;
          Piece_Found : Boolean;
          Target_Piece : Piece_Type;
@@ -834,16 +822,11 @@ package body Ui.Gui is
                (File => M.Target.File, Rank => M.Source.Rank),
                Taken_Piece, Taken_Found);
          end if;
-         -- Apply_Move pushes a placeholder (0) history slot for the
-         -- pre-move position; replace it with the real Zobrist hash so
-         -- the engine's zero-counting repetition check stays quiet and
-         -- Update_Status can do real threefold detection.
+         -- Push the pre-move Zobrist hash onto the repetition tracker
+         -- so Update_Status can detect threefold repetition.
          Pre_Hash := Chess.Engine.Zobrist.Hash (State.Pos);
-         Old_Count := State.Pos.History_Count;
+         Push_Key (State.Rep_Tracker, Pre_Hash);
          Apply_Move (State.Pos, M);
-         if State.Pos.History_Count > Old_Count then
-            State.Pos.History (State.Pos.History_Count - 1) := Pre_Hash;
-         end if;
          if Taken_Found then
             State.Captured (Taken_Piece.Color) (Taken_Piece.Kind) :=
               State.Captured (Taken_Piece.Color) (Taken_Piece.Kind) + 1;
@@ -975,6 +958,8 @@ package body Ui.Gui is
          Clear_User_Arrows;
          State.Pos           := Start_Position;
          State.History_Count := 0;
+         Reset_Tracker (State.Rep_Tracker);
+         Push_Key (State.Rep_Tracker, Chess.Engine.Zobrist.Hash (State.Pos));
          State.Captured      := [others => [others => 0]];
          State.Result        := Ongoing;
          State.Resigned      := False;
@@ -1057,6 +1042,8 @@ package body Ui.Gui is
          end if;
          State.Pos           := Start_Position;
          State.History_Count := 0;
+         Reset_Tracker (State.Rep_Tracker);
+         Push_Key (State.Rep_Tracker, Chess.Engine.Zobrist.Hash (State.Pos));
          State.Captured      := [others => [others => 0]];
          State.Result        := Ongoing;
          State.Resigned      := False;

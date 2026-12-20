@@ -44,13 +44,9 @@ is
      (B.Pawns or B.Knights or B.Bishops or B.Rooks or B.Queens or B.King);
 
    ---------------------------------------------------------------------------
-   -- Position: full game state.
+   -- Position: full game state (board only, no move history).
+   -- Repetition detection is handled externally via Repetition_Tracker.
    ---------------------------------------------------------------------------
-
-   -- Maximum half-moves we track for repetition detection.
-   Max_History : constant := 1024;
-
-   type History_Array is array (Natural range 0 .. Max_History - 1) of Interfaces.Unsigned_64;
 
    type Position_Type is record
       Light            : Bitboards_Type;
@@ -61,9 +57,36 @@ is
       En_Passant_Target : Square_Type;
       Occupied         : Bitboard;
       Halfmove_Clock   : Natural;
-      History          : History_Array;
-      History_Count    : Natural range 0 .. Max_History;
    end record;
+
+   ---------------------------------------------------------------------------
+   -- Repetition tracker: maintains Zobrist key history for threefold
+   -- repetition detection. Kept separate from Position_Type so that
+   -- copying a position during search does not copy the history stack.
+   ---------------------------------------------------------------------------
+
+   Max_Repetition_History : constant := 1024;
+
+   type Repetition_Key_Array is
+     array (Natural range 0 .. Max_Repetition_History - 1)
+     of Interfaces.Unsigned_64;
+
+   type Repetition_Tracker is record
+      Keys  : Repetition_Key_Array;
+      Count : Natural range 0 .. Max_Repetition_History;
+   end record;
+
+   procedure Reset_Tracker (Tracker : out Repetition_Tracker);
+
+   procedure Push_Key
+     (Tracker : in out Repetition_Tracker;
+      Key     : Interfaces.Unsigned_64);
+
+   -- Returns True if the given key appears at least twice already
+   -- in the tracker (i.e. the current position would be the third).
+   function Is_Threefold
+     (Tracker : Repetition_Tracker;
+      Key     : Interfaces.Unsigned_64) return Boolean;
 
    ---------------------------------------------------------------------------
    -- Position construction and queries
@@ -174,13 +197,12 @@ is
    ---------------------------------------------------------------------------
 
    -- Determine the game result from the current position.
+   -- Does not detect threefold repetition; callers should check
+   -- Repetition_Tracker.Is_Threefold separately.
    function Game_Result (Pos : Position_Type) return Game_Result_Type;
 
    -- Whether checkmate is impossible from this position.
    function Insufficient_Material (Pos : Position_Type) return Boolean;
-
-   -- Whether the current position is occurring for at least the third time.
-   function Threefold_Repetition (Pos : Position_Type) return Boolean;
 
    ---------------------------------------------------------------------------
    -- Initialization

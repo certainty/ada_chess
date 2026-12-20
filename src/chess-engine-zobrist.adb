@@ -144,14 +144,4 @@ is
       return Result;
    end Hash;
 
-   ---------------------------------------------------------------------------
-   -- Compute hash of current position and push it onto the history stack.
-   ---------------------------------------------------------------------------
-
-   procedure Push_History (Pos : in out Position_Type) is
-   begin
-      Pos.History (Pos.History_Count) := Hash (Pos);
-      Pos.History_Count := Pos.History_Count + 1;
-   end Push_History;
-
 end Chess.Engine.Zobrist;

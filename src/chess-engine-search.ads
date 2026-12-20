@@ -11,6 +11,7 @@
 ------------------------------------------------------------------------------
 
 with Interfaces;
+with Ada.Unchecked_Deallocation;
 
 package Chess.Engine.Search
    with SPARK_Mode => On
@@ -52,6 +53,10 @@ is
       Killers : Killer_Array;
       History : History_Array;
    end record;
+
+   type TT_Access_Type is access TT_Type;
+   procedure Free_TT is new Ada.Unchecked_Deallocation
+     (TT_Type, TT_Access_Type);
 
    procedure Init_TT (TT : out TT_Type);
 

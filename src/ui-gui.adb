@@ -457,6 +457,13 @@ package body Ui.Gui is
       Open_Menu     : Menu_Id := No_Menu;
       Settings_Open : Boolean := False;
 
+      -- View toggles (View menu): show/hide board coordinates, eval bar,
+      -- move animation, and arrows (hint + user-drawn).
+      Show_Coordinates : Boolean := True;
+      Show_Eval_Bar    : Boolean := True;
+      Show_Animation   : Boolean := True;
+      Show_Arrows      : Boolean := True;
+
       -- New Game dialog state: pending opponent (0 = engine, 1 = human)
       -- and side (0 = Light, 1 = Dark) selections.
       New_Game_Open : Boolean := False;
@@ -850,7 +857,7 @@ package body Ui.Gui is
          -- Set up the move animation. The view model now shows the piece
          -- at the target square; Draw_Board skips it there and
          -- Draw_Animating_Piece renders it sliding from source to target.
-         if Animate and then Piece_Found then
+         if Animate and then Show_Animation and then Piece_Found then
             State.View.Animation_Active := True;
             State.View.Animation :=
               (Piece    => Moved_Piece,
@@ -1831,7 +1838,7 @@ package body Ui.Gui is
          Items : constant Integer :=
            (case Menu is
                when Game_Menu => (if Cfg.Self_Play then 3 else 2),
-               when View_Menu => 1,
+               when View_Menu => 5,
                when No_Menu   => 0);
          Button : constant Positive :=
            (case Menu is
@@ -1970,6 +1977,46 @@ package body Ui.Gui is
                then
                   Flip_Orientation;
                   Open_Menu := No_Menu;
+               end if;
+               Item_Y := Item_Y + Menu_Item_Height;
+               if GUI.GuiButton
+                 (Rect (Integer (R.x) + Menu_Popup_Pad, Item_Y,
+                        Menu_Popup_Width - 2 * Menu_Popup_Pad,
+                        Menu_Item_Height),
+                  (if Show_Coordinates then "Hide Coordinates"
+                   else "Show Coordinates")) = 1
+               then
+                  Show_Coordinates := not Show_Coordinates;
+               end if;
+               Item_Y := Item_Y + Menu_Item_Height;
+               if GUI.GuiButton
+                 (Rect (Integer (R.x) + Menu_Popup_Pad, Item_Y,
+                        Menu_Popup_Width - 2 * Menu_Popup_Pad,
+                        Menu_Item_Height),
+                  (if Show_Eval_Bar then "Hide Eval Bar"
+                   else "Show Eval Bar")) = 1
+               then
+                  Show_Eval_Bar := not Show_Eval_Bar;
+               end if;
+               Item_Y := Item_Y + Menu_Item_Height;
+               if GUI.GuiButton
+                 (Rect (Integer (R.x) + Menu_Popup_Pad, Item_Y,
+                        Menu_Popup_Width - 2 * Menu_Popup_Pad,
+                        Menu_Item_Height),
+                  (if Show_Animation then "Disable Animation"
+                   else "Enable Animation")) = 1
+               then
+                  Show_Animation := not Show_Animation;
+               end if;
+               Item_Y := Item_Y + Menu_Item_Height;
+               if GUI.GuiButton
+                 (Rect (Integer (R.x) + Menu_Popup_Pad, Item_Y,
+                        Menu_Popup_Width - 2 * Menu_Popup_Pad,
+                        Menu_Item_Height),
+                  (if Show_Arrows then "Hide Arrows"
+                   else "Show Arrows")) = 1
+               then
+                  Show_Arrows := not Show_Arrows;
                end if;
             when No_Menu =>
                null;
@@ -2316,9 +2363,12 @@ package body Ui.Gui is
          Line_Height : constant := 24;
          Font_Size   : constant := 18.0;
          PX          : constant Integer := Board_Dim (Cfg);
-         -- Panel content starts right of the eval bar.
+         -- Panel content starts right of the eval bar (or at the panel
+         -- edge when the eval bar is hidden).
          CXI         : constant Integer :=
-           PX + Eval_Bar_Width + Eval_Bar_Gap;
+           (if Show_Eval_Bar
+            then PX + Eval_Bar_Width + Eval_Bar_Gap
+            else PX);
          Top         : constant Integer := Cfg.Menu_Height;
          Bottom_Y    : constant Integer :=
            Top + Board_Dim (Cfg) - Panel_Pad - Undo_Button_Height;
@@ -2331,7 +2381,9 @@ package body Ui.Gui is
       begin
          DrawRectangleRec
            (Rect (PX, Top, Cfg.Panel_Width, Board_Dim (Cfg)), Panel_Bg);
-         Draw_Eval_Bar;
+         if Show_Eval_Bar then
+            Draw_Eval_Bar;
+         end if;
 
          -- Header: game mode and engine settings.
          if Cfg.Vs_Engine then
@@ -2454,7 +2506,9 @@ package body Ui.Gui is
          -- (the dimmed panel must not stay clickable).
          declare
             Row_W : constant Integer :=
-              Cfg.Panel_Width - Eval_Bar_Width - Eval_Bar_Gap
+              Cfg.Panel_Width
+              - (if Show_Eval_Bar
+                 then Eval_Bar_Width + Eval_Bar_Gap else 0)
               - 2 * Panel_Pad;
             Half  : constant Integer := (Row_W - Dialog_Gap) / 2;
          begin
@@ -2612,10 +2666,16 @@ package body Ui.Gui is
             BeginDrawing;
             ClearBackground (LIGHTGRAY);
             Draw_Board;
-            Draw_Animating_Piece;
-            Draw_Hint;
-            Draw_User_Arrows;
-            Draw_Borders;
+            if Show_Animation then
+               Draw_Animating_Piece;
+            end if;
+            if Show_Arrows then
+               Draw_Hint;
+               Draw_User_Arrows;
+            end if;
+            if Show_Coordinates then
+               Draw_Borders;
+            end if;
             Draw_Panel;
             Draw_Result_Overlay;
             Draw_Menu_Bar;

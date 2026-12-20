@@ -10,8 +10,8 @@
 -- openings).
 --
 -- Usage:
---   ada_chess --benchmark 20 --bench-depth 5 --bench-time 1000 \
---             --bench-opponent /usr/bin/stockfish --bench-elo 2000
+--   ada_chess --benchmark --games 20 --depth 5 --time 1000 \
+--             --opponent /usr/bin/stockfish --opponent-elo 2000
 ------------------------------------------------------------------------------
 
 package Chess.Benchmark is

@@ -1,5 +1,6 @@
 with Ada.Text_IO;
 with Ada.Command_Line;
+with Ada.Strings.Unbounded;
 with Chess;
 with Chess.Engine;
 with Chess.Engine.Eval;
@@ -130,6 +131,7 @@ procedure Ada_Chess is
       TT      : Chess.Engine.Search.TT_Type;
       M       : Move_Type;
       OK      : Boolean;
+      S       : Integer;
       PV      : Move_Array;
       PV_Len  : Natural;
    begin
@@ -137,8 +139,9 @@ procedure Ada_Chess is
       Pos := Start_Position;
 
       Ada.Text_IO.Put_Line ("Searching depth 3...");
-      Chess.Engine.Search.Best_Move (TT, Pos, 3, M, OK);
+      Chess.Engine.Search.Best_Move (TT, Pos, 3, M, OK, S);
       if OK then
+         Ada.Text_IO.Put_Line ("Score:" & Integer'Image (S));
          Ada.Text_IO.Put_Line ("Best move: "
            & File_Char (M.Source.File)
            & Rank_Type'Image (M.Source.Rank)
@@ -201,6 +204,44 @@ procedure Ada_Chess is
       end if;
    end Test_Polyglot;
 
+   -- Scan all arguments for a flag and return its value.
+   -- Returns an empty string if the flag is not present.
+   function Find_Arg (Flag : String) return String is
+   begin
+      for I in 1 .. Ada.Command_Line.Argument_Count loop
+         if Ada.Command_Line.Argument (I) = Flag
+           and then I < Ada.Command_Line.Argument_Count
+         then
+            return Ada.Command_Line.Argument (I + 1);
+         end if;
+      end loop;
+      return "";
+   end Find_Arg;
+
+   -- Apply custom paths from CLI flags to a config.
+   procedure Apply_CLI_Paths (C : in out Ui.Config.Config_Type) is
+      Book_Path : constant String := Find_Arg ("--book");
+      UCI_Path  : constant String := Find_Arg ("--uci-engine");
+      Elo_Str   : constant String := Find_Arg ("--uci-elo");
+   begin
+      if Book_Path'Length > 0 then
+         C.Book_Path := Ada.Strings.Unbounded.To_Unbounded_String (Book_Path);
+      end if;
+      if UCI_Path'Length > 0 then
+         C.UCI_Engine_Path :=
+           Ada.Strings.Unbounded.To_Unbounded_String (UCI_Path);
+      end if;
+      if Elo_Str'Length > 0 then
+         begin
+            C.UCI_Elo := Natural'Value (Elo_Str);
+         exception
+            when Constraint_Error =>
+               Ada.Text_IO.Put_Line
+                 ("Invalid Elo value: " & Elo_Str & " (expected integer)");
+         end;
+      end if;
+   end Apply_CLI_Paths;
+
 begin
    Initialize;
 
@@ -216,7 +257,12 @@ begin
       Ada.Text_IO.Put_Line ("  (no args)       Launch GUI, human vs human");
       Ada.Text_IO.Put_Line ("  --gui           Launch GUI, human vs human");
       Ada.Text_IO.Put_Line ("  --gui-engine    Launch GUI, human vs engine (default strength)");
+      Ada.Text_IO.Put_Line ("  --self-play     Launch GUI, engine vs engine");
       Ada.Text_IO.Put_Line ("  --level N       Launch GUI vs engine at strength N (1-10)");
+      Ada.Text_IO.Put_Line ("  --book PATH     Use PATH as Polyglot opening book (fallback: books/openings.bin)");
+      Ada.Text_IO.Put_Line ("  --uci-engine PATH  Path to external UCI engine (default: /usr/bin/stockfish)");
+      Ada.Text_IO.Put_Line ("  --uci-elo N      Cap UCI engine strength at Elo N (e.g. 1500; 0 = full strength)");
+      Ada.Text_IO.Put_Line ("  --engine-vs-uci PATH  Internal engine (Light) vs UCI engine at PATH (Dark)");
       Ada.Text_IO.Put_Line ("  --uci           Run as UCI engine (for external GUIs)");
       Ada.Text_IO.Put_Line ("  --perft N       Count leaf nodes at depth N from startpos");
       Ada.Text_IO.Put_Line ("  --help, -h      Show this help");
@@ -232,6 +278,14 @@ begin
       Ada.Text_IO.Put_Line ("  Click piece    Select / show legal targets");
       Ada.Text_IO.Put_Line ("  Click target   Make move");
       Ada.Text_IO.Put_Line ("  F              Flip board orientation");
+      Ada.Text_IO.Put_Line ("  Ctrl+Z / BkSp  Undo last move");
+      Ada.Text_IO.Put_Line ("  H              Show hint (best move arrow)");
+      Ada.Text_IO.Put_Line ("  Right-drag     Draw analysis arrow (click w/o drag clears)");
+      Ada.Text_IO.Put_Line ("  Ctrl+click     Draw arrow (source, then target)");
+      Ada.Text_IO.Put_Line ("  Esc            Close dialog / clear arrows");
+      Ada.Text_IO.Put_Line ("  Space          Pause/resume self-play");
+      Ada.Text_IO.Put_Line ("  Menu bar       Game / View menus, Settings dialog");
+      Ada.Text_IO.Put_Line ("  Game > New Game...  Pick opponent and side");
    elsif Ada.Command_Line.Argument_Count >= 1
      and then Ada.Command_Line.Argument (1) = "--uci"
    then
@@ -239,20 +293,59 @@ begin
    elsif Ada.Command_Line.Argument_Count >= 1
      and then Ada.Command_Line.Argument (1) = "--gui"
    then
-      Ui.Gui.Run_GUI;
+      declare
+         C : Ui.Config.Config_Type := Ui.Config.Default_Config;
+      begin
+         Apply_CLI_Paths (C);
+         Ui.Gui.Run_GUI (C);
+      end;
    elsif Ada.Command_Line.Argument_Count >= 1
      and then Ada.Command_Line.Argument (1) = "--gui-engine"
    then
-      Ui.Gui.Run_GUI (Ui.Config.Engine_Config);
+      declare
+         C : Ui.Config.Config_Type := Ui.Config.Engine_Config;
+      begin
+         Apply_CLI_Paths (C);
+         Ui.Gui.Run_GUI (C);
+      end;
+   elsif Ada.Command_Line.Argument_Count >= 1
+     and then Ada.Command_Line.Argument (1) = "--self-play"
+   then
+      -- Engine vs engine at default strength; Space pauses.
+      declare
+         C : Ui.Config.Config_Type := Ui.Config.Engine_Config;
+      begin
+         C.Self_Play := True;
+         Apply_CLI_Paths (C);
+         Ui.Gui.Run_GUI (C);
+      end;
+   elsif Ada.Command_Line.Argument_Count >= 2
+     and then Ada.Command_Line.Argument (1) = "--engine-vs-uci"
+   then
+      -- Internal engine (Light) vs external UCI engine (Dark).
+      declare
+         C : Ui.Config.Config_Type := Ui.Config.Engine_Config;
+      begin
+         C.Self_Play     := True;   -- both sides engine-controlled
+         C.Engine_Vs_UCI := True;   -- but one side uses the UCI client
+         C.UCI_Side      := Dark;   -- UCI plays Dark, internal plays Light
+         C.UCI_Engine_Path := Ada.Strings.Unbounded.To_Unbounded_String
+           (Ada.Command_Line.Argument (2));
+         Apply_CLI_Paths (C);
+         Ui.Gui.Run_GUI (C);
+      end;
    elsif Ada.Command_Line.Argument_Count >= 2
      and then Ada.Command_Line.Argument (1) = "--level"
    then
       -- --level N: launch GUI vs engine at strength level N (1-10).
       declare
          Level : Positive;
+         C     : Ui.Config.Config_Type;
       begin
          Level := Positive'Value (Ada.Command_Line.Argument (2));
-         Ui.Gui.Run_GUI (Ui.Config.Level_Config (Level));
+         C := Ui.Config.Level_Config (Level);
+         Apply_CLI_Paths (C);
+         Ui.Gui.Run_GUI (C);
       exception
          when Constraint_Error =>
             Ada.Text_IO.Put_Line ("Invalid level. Usage: --level N (1-10)");
@@ -290,6 +383,11 @@ begin
       end;
    else
       --  No arguments: launch the GUI (human vs human).
-      Ui.Gui.Run_GUI;
+      declare
+         C : Ui.Config.Config_Type := Ui.Config.Default_Config;
+      begin
+         Apply_CLI_Paths (C);
+         Ui.Gui.Run_GUI (C);
+      end;
    end if;
 end Ada_Chess;

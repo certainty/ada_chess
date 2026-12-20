@@ -6,7 +6,7 @@ package body Ui.Resources
 is
 
    Sprite_Path : constant String := "assets/pieces-sprite.png";
-   Font_Path   : constant String := "assets/AdwaitaMono-Regular.ttf";
+   Font_Path   : constant String := "assets/JetBrainsMono-Regular.ttf";
 
    overriding procedure Initialize (R : in out Resources_Type) is
    begin

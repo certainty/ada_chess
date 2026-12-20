@@ -9,13 +9,32 @@
 
 with Ada.Streams;
 with Ada.Streams.Stream_IO;
+with Ada.Numerics.Float_Random;
+with Ada.Calendar;
 with Chess.Engine.Zobrist;
 
 with Interfaces;  use Interfaces;
 
 package body Chess.Polyglot
-   with SPARK_Mode => On
+   with SPARK_Mode => Off  -- Randomize uses Float_Random
 is
+
+   -- Random generator for weighted book move selection. Seeded once
+   -- from the clock on first use.
+   Rand_Gen : Ada.Numerics.Float_Random.Generator;
+   Rand_Seeded : Boolean := False;
+
+   procedure Ensure_Rand_Seeded is
+      use Ada.Calendar;
+      -- Seconds since midnight, scaled by 1000 for sub-second variation.
+      Secs : constant Integer := Integer (Seconds (Clock));
+      Seed : constant Integer := (Secs * 1000) mod 2_000_000_000;
+   begin
+      if not Rand_Seeded then
+         Ada.Numerics.Float_Random.Reset (Rand_Gen, Seed);
+         Rand_Seeded := True;
+      end if;
+   end Ensure_Rand_Seeded;
 
    -- Null move placeholder used for out parameters on failure paths.
    Null_Move : constant Move_Type :=
@@ -137,22 +156,31 @@ is
    ---------------------------------------------------------------------------
 
    procedure Lookup_Book_Move
-     (Pos     : Position_Type;
-      Book    : Book_Data;
-      M       : out Move_Type;
-      Success : out Boolean)
+     (Pos       : Position_Type;
+      Book      : Book_Data;
+      M         : out Move_Type;
+      Success   : out Boolean;
+      Randomize : Boolean := False)
    is
-      Key         : constant Unsigned_64 := Chess.Engine.Zobrist.Hash (Pos);
-      Count       : Natural;
-      Lo          : Natural;
-      Hi          : Natural;
-      Mid         : Natural;
-      Idx         : Natural;
+      Key       : constant Unsigned_64 := Chess.Engine.Zobrist.Hash (Pos);
+      Count     : Natural;
+      Lo        : Natural;
+      Hi        : Natural;
+      Mid       : Natural;
+      Idx       : Natural;
+      Decoded   : Move_Type;
+      Ok        : Boolean;
+
+      -- Candidate moves for weighted random selection.
+      Max_Candidates : constant := 64;
+      Cand_Moves     : array (1 .. Max_Candidates) of Move_Type;
+      Cand_Weights   : array (1 .. Max_Candidates) of Natural;
+      Cand_Count     : Natural := 0;
+      Total_Weight   : Natural := 0;
+
       Best_Weight : Unsigned_16 := 0;
       Best_Move   : Move_Type := Null_Move;
       Found       : Boolean := False;
-      Decoded     : Move_Type;
-      Ok          : Boolean;
    begin
       M       := Null_Move;
       Success := False;
@@ -161,8 +189,7 @@ is
          return;
       end if;
 
-      -- Clamp to the fixed buffer size (Read_Book already caps the
-      -- count, but Book_Data is public, so be defensive).
+      -- Clamp to the fixed buffer size.
       if Book.Count > Max_Book_Entries then
          Count := Max_Book_Entries;
       else
@@ -185,27 +212,63 @@ is
          end if;
       end loop;
 
-      -- Scan all entries with the matching key; highest weight wins,
-      -- weight 0 skipped, ties keep the earlier book entry.
+      -- Scan all entries with the matching key.
       Idx := Lo;
       while Idx < Count
         and then Book.Entries (Idx).Key = Key
       loop
          if Book.Entries (Idx).Weight > 0 then
             Decode_Book_Move (Book.Entries (Idx).Raw_Move, Decoded, Ok);
-            if Ok
-              and then (not Found
-                        or else Book.Entries (Idx).Weight > Best_Weight)
-            then
-               Found       := True;
-               Best_Weight := Book.Entries (Idx).Weight;
-               Best_Move   := Decoded;
+            if Ok then
+               if Randomize then
+                  -- Collect candidates for weighted random selection.
+                  if Cand_Count < Max_Candidates then
+                     Cand_Count := Cand_Count + 1;
+                     Cand_Moves (Cand_Count) := Decoded;
+                     Cand_Weights (Cand_Count) :=
+                       Natural (Book.Entries (Idx).Weight);
+                     Total_Weight := Total_Weight
+                       + Natural (Book.Entries (Idx).Weight);
+                  end if;
+               else
+                  -- Deterministic: highest weight wins.
+                  if not Found
+                    or else Book.Entries (Idx).Weight > Best_Weight
+                  then
+                     Found       := True;
+                     Best_Weight := Book.Entries (Idx).Weight;
+                     Best_Move   := Decoded;
+                  end if;
+               end if;
             end if;
          end if;
          Idx := Idx + 1;
       end loop;
 
-      if Found then
+      if Randomize then
+         if Cand_Count > 0 and then Total_Weight > 0 then
+            Ensure_Rand_Seeded;
+            declare
+               R      : constant Float :=
+                 Ada.Numerics.Float_Random.Random (Rand_Gen);
+               Target : constant Natural :=
+                 Natural (R * Float (Total_Weight));
+               Acc    : Natural := 0;
+            begin
+               for I in 1 .. Cand_Count loop
+                  Acc := Acc + Cand_Weights (I);
+                  if Acc > Target then
+                     M       := Cand_Moves (I);
+                     Success := True;
+                     return;
+                  end if;
+               end loop;
+               -- Fallback: last candidate (shouldn't happen).
+               M       := Cand_Moves (Cand_Count);
+               Success := True;
+            end;
+         end if;
+      elsif Found then
          M       := Best_Move;
          Success := True;
       end if;

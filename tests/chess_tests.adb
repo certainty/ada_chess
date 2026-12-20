@@ -174,6 +174,38 @@ package body Chess_Tests is
       Assert (not OK, "two white kings rejected");
    end Test_FEN_Parse;
 
+   procedure Test_FEN_Roundtrip (T : in out Test) is
+      pragma Unreferenced (T);
+      Pos : Position_Type;
+      OK  : Boolean;
+   begin
+      -- Startpos round-trip.
+      Chess.FEN.Parse
+        ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+         Pos, OK);
+      Assert (OK, "roundtrip: startpos parses");
+      declare
+         S : constant String := Chess.FEN.Position_To_FEN (Pos);
+      begin
+         Assert
+           (S = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            "roundtrip: startpos FEN matches, got: " & S);
+      end;
+
+      -- Kiwipete round-trip.
+      Chess.FEN.Parse
+        ("r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+         Pos, OK);
+      Assert (OK, "roundtrip: kiwipete parses");
+      declare
+         S : constant String := Chess.FEN.Position_To_FEN (Pos);
+      begin
+         Assert
+           (S = "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+            "roundtrip: kiwipete FEN matches, got: " & S);
+      end;
+   end Test_FEN_Roundtrip;
+
    procedure Test_SAN (T : in out Test) is
       pragma Unreferenced (T);
       Pos : constant Position_Type := Start_Position;
@@ -241,6 +273,40 @@ package body Chess_Tests is
       Assert (Chess.Engine.Eval.Piece_Value (Rook) = 500, "rook = 500");
       Assert (Chess.Engine.Eval.Piece_Value (Queen) = 900, "queen = 900");
       Assert (Chess.Engine.Eval.Piece_Value (King) = 0, "king = 0");
+
+      -- Mate approach: in KQ vs K, eval should be higher when the
+      -- losing king is pushed toward the corner and the kings are
+      -- closer together.
+      declare
+         Corner   : Integer;
+         Center   : Integer;
+         Close    : Integer;
+         Far      : Integer;
+      begin
+         -- Losing (dark) king in corner h8, winning king far away.
+         From_FEN ("7k/8/8/8/8/8/6Q1/K7 w - - 0 1", Pos);
+         Corner := Chess.Engine.Eval.Evaluate (Pos);
+
+         -- Losing king centralized on e5, winning king far away.
+         From_FEN ("8/8/8/4k3/8/8/6Q1/K7 w - - 0 1", Pos);
+         Center := Chess.Engine.Eval.Evaluate (Pos);
+
+         Assert (Corner > Center,
+                 "mate approach: cornered king scores higher than central"
+                 & Integer'Image (Corner) & " vs" & Integer'Image (Center));
+
+         -- Kings close together, losing king on edge.
+         From_FEN ("8/8/8/8/8/4k3/4Q3/4K3 w - - 0 1", Pos);
+         Close := Chess.Engine.Eval.Evaluate (Pos);
+
+         -- Kings far apart, losing king on same edge rank.
+         From_FEN ("8/8/8/8/8/4k3/8/K3Q3 w - - 0 1", Pos);
+         Far := Chess.Engine.Eval.Evaluate (Pos);
+
+         Assert (Close > Far,
+                 "mate approach: close kings score higher than far"
+                 & Integer'Image (Close) & " vs" & Integer'Image (Far));
+      end;
    end Test_Eval;
 
    procedure Test_Zobrist (T : in out Test) is
@@ -287,17 +353,19 @@ package body Chess_Tests is
       Pos    : constant Position_Type := Start_Position;
       M      : Move_Type;
       OK     : Boolean;
+      S      : Integer;
       PV     : Move_Array;
       PV_Len : Natural;
    begin
       Chess.Engine.Search.Init_TT (TT);
 
-      Chess.Engine.Search.Best_Move (TT, Pos, 1, M, OK);
+      Chess.Engine.Search.Best_Move (TT, Pos, 1, M, OK, S);
       Assert (OK, "search depth 1 finds move");
       Assert (Is_Legal_Move (Pos, M), "depth 1 move is legal");
+      Assert (abs S < 200, "depth 1 score near zero from startpos");
 
       Chess.Engine.Search.Init_TT (TT);
-      Chess.Engine.Search.Best_Move (TT, Pos, 3, M, OK);
+      Chess.Engine.Search.Best_Move (TT, Pos, 3, M, OK, S);
       Assert (OK, "search depth 3 finds move");
       Assert (Is_Legal_Move (Pos, M), "depth 3 move is legal");
 

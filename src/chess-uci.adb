@@ -482,6 +482,7 @@ package body Chess.UCI is
             Walk    : Position_Type;
             From_Book : Boolean := False;
             Depth_Reached : Natural := 0;
+            Search_Score : Integer;
 
             procedure Append (T : String) is
             begin
@@ -503,12 +504,13 @@ package body Chess.UCI is
             if not OK then
                if Use_Time then
                   Chess.Engine.Search.Best_Move_Iterative
-                    (TT, Pos, Max_Depth, Budget_MS, M, OK, Depth_Reached);
+                    (TT, Pos, Max_Depth, Budget_MS, M, OK, Depth_Reached,
+                     Search_Score);
                   if OK and then Depth_Reached > 0 then
                      Depth := Depth_Reached;
                   end if;
                else
-                  Best_Move (TT, Pos, Depth, M, OK);
+                  Best_Move (TT, Pos, Depth, M, OK, Search_Score);
                end if;
             end if;
 

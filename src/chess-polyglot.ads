@@ -20,7 +20,7 @@ with Interfaces;
 with Chess.Engine;
 
 package Chess.Polyglot
-   with SPARK_Mode => On
+   with SPARK_Mode => Off  -- Randomize uses Float_Random, not SPARK-friendly
 is
    use Chess.Engine;
 
@@ -60,13 +60,17 @@ is
       Raw     : out Interfaces.Unsigned_16;
       Success : out Boolean);
 
-   -- Look up the best book move for a position (highest weight wins,
-   -- weight 0 entries skipped). Returns False if not in book.
+   -- Look up a book move for a position. When Randomize is False,
+   -- the highest-weight move wins (deterministic). When Randomize is
+   -- True, a move is picked at random with probability proportional
+   -- to its weight, giving varied openings across games. Weight 0
+   -- entries are always skipped. Returns False if not in book.
    procedure Lookup_Book_Move
-     (Pos     : Position_Type;
-      Book    : Book_Data;
-      M       : out Move_Type;
-      Success : out Boolean);
+     (Pos       : Position_Type;
+      Book      : Book_Data;
+      M         : out Move_Type;
+      Success   : out Boolean;
+      Randomize : Boolean := False);
 
    -- Load a Polyglot .bin book file. Returns False on error.
    -- Note: This procedure uses file I/O and is NOT SPARK-mode.

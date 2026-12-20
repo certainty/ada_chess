@@ -22,6 +22,7 @@ package Chess_Tests is
    procedure Test_Perft_Pos3 (T : in out Test);
    procedure Test_Perft_Pos4 (T : in out Test);
    procedure Test_FEN_Parse (T : in out Test);
+   procedure Test_FEN_Roundtrip (T : in out Test);
    procedure Test_SAN (T : in out Test);
    procedure Test_Eval (T : in out Test);
    procedure Test_Zobrist (T : in out Test);

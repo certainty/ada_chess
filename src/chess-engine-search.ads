@@ -83,17 +83,22 @@ is
       Score   : out Integer);
 
    -- Find the best move at the given depth. Returns False if no legal moves.
+   -- Score is the root evaluation in centipawns from the perspective of
+   -- the side to move (positive means the side to move is ahead); mate
+   -- scores are near +/- Mate_Score. Score is 0 when no move exists.
    procedure Best_Move
      (TT      : in out TT_Type;
       Pos     : Position_Type;
       Depth   : Natural;
       M       : out Move_Type;
-      Success : out Boolean);
+      Success : out Boolean;
+      Score   : out Integer);
 
    -- Iterative deepening with a time budget. Searches depth 1, 2, 3...
    -- up to Max_Depth, stopping when the time budget (in milliseconds)
    -- is exhausted. Returns the best move from the last fully completed
-   -- depth. Depth_Reached reports the deepest completed iteration.
+   -- depth. Depth_Reached reports the deepest completed iteration and
+   -- Score its root evaluation (centipawns, side-to-move perspective).
    -- Uses Ada.Real_Time internally; not SPARK-proven.
    procedure Best_Move_Iterative
      (TT            : in out TT_Type;
@@ -102,7 +107,8 @@ is
       Budget_MS     : Natural;
       M             : out Move_Type;
       Success       : out Boolean;
-      Depth_Reached : out Natural)
+      Depth_Reached : out Natural;
+      Score         : out Integer)
      with SPARK_Mode => Off;
 
    -- Extract the principal variation from the TT.

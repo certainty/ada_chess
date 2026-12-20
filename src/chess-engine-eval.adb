@@ -523,9 +523,116 @@ is
       return Total;
    end Rook_File_Score;
 
+   ---------------------------------------------------------------------------
+   -- Mate approach heuristic
+   --
+   -- When one side has decisive material (at least a rook) and the
+   -- other side has no non-pawn material (bare king + maybe pawns),
+   -- the game is theoretically won but the mate may lie beyond the
+   -- search horizon.  Without guidance the engine maximizes material
+   -- eval (e.g. promotes a third queen in KQQ vs K) instead of
+   -- steering toward mate.  This term creates a gradient toward
+   -- checkmate:
+   --   1. Reward smaller Chebyshev distance between the kings
+   --      (the winning king must approach to deliver mate).
+   --   2. Reward the losing king being pushed toward the edge.
+   --   3. Reward the losing king being pushed toward a corner.
+   -- The maximum bonus (~140 cp) is far below a queen, so it never
+   -- overrides material considerations in unclear positions, and
+   -- actual mate scores (~100_000) always dominate it.
+   ---------------------------------------------------------------------------
+
+   Mate_Approach_King_Dist_Weight  : constant Integer := 10;
+   Mate_Approach_Edge_Weight       : constant Integer := 15;
+   Mate_Approach_Corner_Weight     : constant Integer := 5;
+   Mate_Approach_Min_Material      : constant Integer := 500;  -- a rook
+
+   function Mate_Approach_Score (Pos : Position_Type) return Integer is
+      Light_NPM : constant Integer := Non_Pawn_Material (Pos.Light);
+      Dark_NPM  : constant Integer := Non_Pawn_Material (Pos.Dark);
+
+      Winner_Is_Light : Boolean;
+      Winner_King     : Bitboard;
+      Loser_King      : Bitboard;
+      WK_Idx, LK_Idx  : Natural;
+      WK_F, WK_R      : Natural;
+      LK_F, LK_R      : Natural;
+      King_Dist       : Natural;
+      Edge_Dist       : Natural;
+      Corner_Dist     : Natural;
+      Score           : Integer := 0;
+   begin
+      -- Both kings must be present (always true in legal positions).
+      if Pos.Light.King = 0 or else Pos.Dark.King = 0 then
+         return 0;
+      end if;
+
+      -- Trigger: one side has at least a rook of non-pawn material,
+      -- the other has less than a rook (cannot prevent the mate).
+      if Light_NPM >= Mate_Approach_Min_Material
+        and then Dark_NPM < Mate_Approach_Min_Material
+      then
+         Winner_Is_Light := True;
+      elsif Dark_NPM >= Mate_Approach_Min_Material
+        and then Light_NPM < Mate_Approach_Min_Material
+      then
+         Winner_Is_Light := False;
+      else
+         return 0;
+      end if;
+
+      if Winner_Is_Light then
+         Winner_King := Pos.Light.King;
+         Loser_King  := Pos.Dark.King;
+      else
+         Winner_King := Pos.Dark.King;
+         Loser_King  := Pos.Light.King;
+      end if;
+
+      WK_Idx := Bitscan_Forward (Winner_King);
+      LK_Idx := Bitscan_Forward (Loser_King);
+
+      WK_F := WK_Idx mod 8;
+      WK_R := WK_Idx / 8;
+      LK_F := LK_Idx mod 8;
+      LK_R := LK_Idx / 8;
+
+      -- Chebyshev distance between the kings (1..7 in practice).
+      King_Dist := Natural'Max
+        (abs (Integer (WK_F) - Integer (LK_F)),
+         abs (Integer (WK_R) - Integer (LK_R)));
+
+      -- Loser king's distance from the nearest board edge
+      -- (0 = on the edge, 3 = central square).
+      Edge_Dist := Natural'Min
+        (Natural'Min (LK_F, 7 - LK_F),
+         Natural'Min (LK_R, 7 - LK_R));
+
+      -- Loser king's Manhattan distance from the nearest corner
+      -- (0 = in a corner, 6 = central square).
+      Corner_Dist := Natural'Min (LK_F, 7 - LK_F)
+        + Natural'Min (LK_R, 7 - LK_R);
+
+      -- Closer kings = closer to mate.
+      Score := Score
+        + (7 - Natural'Min (King_Dist, 7)) * Mate_Approach_King_Dist_Weight;
+      -- Loser king on the edge = closer to mate.
+      Score := Score + (3 - Edge_Dist) * Mate_Approach_Edge_Weight;
+      -- Loser king near a corner = closer to mate.
+      Score := Score + (6 - Corner_Dist) * Mate_Approach_Corner_Weight;
+
+      -- Return from the side-to-move perspective.
+      if Player_Color (Pos.Side_To_Move) = Light then
+         return (if Winner_Is_Light then Score else -Score);
+      else
+         return (if Winner_Is_Light then -Score else Score);
+      end if;
+   end Mate_Approach_Score;
+
    -- Evaluation from the perspective of the side to move. Combines
    -- material, piece-square tables, mobility, king safety, pawn
-   -- structure, the bishop pair, and rook file bonuses.
+   -- structure, the bishop pair, rook file bonuses, and the mate
+   -- approach heuristic for decisively won endgames.
    -- Positive means the side to move is ahead.
    function Evaluate (Pos : Position_Type) return Integer is
       Is_Endgame : constant Boolean :=
@@ -554,8 +661,10 @@ is
       Dark_Score  : constant Integer := Side_Score (Dark);
    begin
       case Player_Color (Pos.Side_To_Move) is
-         when Light => return Light_Score - Dark_Score;
-         when Dark  => return Dark_Score - Light_Score;
+         when Light =>
+            return Light_Score - Dark_Score + Mate_Approach_Score (Pos);
+         when Dark  =>
+            return Dark_Score - Light_Score + Mate_Approach_Score (Pos);
       end case;
    end Evaluate;
 

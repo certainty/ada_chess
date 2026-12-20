@@ -27,10 +27,11 @@ is
    -- Run the GUI main loop until the window is closed.
    --
    -- Initial_Cfg describes the layout, theme and initial game mode; see
-   -- Ui.Config for the defaults (human vs human) and Engine_Config (the
-   -- engine plays Dark). The GUI keeps a mutable copy: the raygui
-   -- control panel changes the engine mode, strength level and opening
-   -- book at runtime.
+   -- Ui.Config for the defaults (human vs human) and Engine_Config (an
+   -- engine opponent playing the opposite of Human_Color). The GUI keeps
+   -- a mutable copy: the New Game dialog picks the opponent and side,
+   -- and the settings dialog changes the engine mode, strength level
+   -- and opening book at runtime.
    procedure Run_GUI
      (Initial_Cfg : Ui.Config.Config_Type := Ui.Config.Default_Config);
 

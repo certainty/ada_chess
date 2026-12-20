@@ -8,7 +8,7 @@
 with Chess.Engine.Bitboards;
 
 package body Chess.FEN
-   with SPARK_Mode => On
+   with SPARK_Mode => Off  -- Position_To_FEN builds strings, not SPARK-friendly
 is
    use Chess.Engine.Bitboards;
 
@@ -462,5 +462,133 @@ is
          Success := True;
       end;
    end Parse;
+
+   ---------------------------------------------------------------------------
+   -- FEN generation
+   ---------------------------------------------------------------------------
+
+   function Position_To_FEN (Pos : Position_Type) return String is
+      Max_FEN : constant := 128;
+      Result  : String (1 .. Max_FEN) := (others => ' ');
+      Len     : Natural := 0;
+
+      procedure Append_Char (C : Character) is
+      begin
+         Len := Len + 1;
+         Result (Len) := C;
+      end Append_Char;
+
+      procedure Append_Str (S : String) is
+      begin
+         Result (Len + 1 .. Len + S'Length) := S;
+         Len := Len + S'Length;
+      end Append_Str;
+
+      -- Render a square as two characters (e.g. "e4").
+      procedure Append_Square (Sq : Square_Type) is
+      begin
+         Append_Char (Character'Val
+           (Character'Pos ('a') + File_Type'Pos (Sq.File)));
+         Append_Char (Character'Val
+           (Character'Pos ('0') + Natural (Sq.Rank)));
+      end Append_Square;
+   begin
+      -- Piece placement: rank 8 down to 1, files a to h.
+      for R in reverse Rank_Type loop
+         declare
+            Empty_Run : Natural := 0;
+         begin
+            for F in File_Type loop
+               declare
+                  Sq    : constant Square_Type := (File => F, Rank => R);
+                  Piece : Piece_Type;
+                  Found : Boolean;
+               begin
+                  Get_Square (Pos, Sq, Piece, Found);
+                  if Found then
+                     if Empty_Run > 0 then
+                        Append_Char (Character'Val
+                          (Character'Pos ('0') + Empty_Run));
+                        Empty_Run := 0;
+                     end if;
+                     declare
+                        C : Character;
+                     begin
+                        case Piece.Kind is
+                           when King   => C := 'k';
+                           when Queen  => C := 'q';
+                           when Bishop => C := 'b';
+                           when Knight => C := 'n';
+                           when Rook   => C := 'r';
+                           when Pawn   => C := 'p';
+                        end case;
+                        if Piece.Color = Light then
+                           C := Character'Val
+                             (Character'Pos (C) - 32);  -- lowercase to uppercase
+                        end if;
+                        Append_Char (C);
+                     end;
+                  else
+                     Empty_Run := Empty_Run + 1;
+                  end if;
+               end;
+            end loop;
+            if Empty_Run > 0 then
+               Append_Char (Character'Val
+                 (Character'Pos ('0') + Empty_Run));
+            end if;
+            if R > Rank_Type'First then
+               Append_Char ('/');
+            end if;
+         end;
+      end loop;
+
+      -- Side to move.
+      Append_Char (' ');
+      Append_Char (if Pos.Side_To_Move = Player_A then 'w' else 'b');
+
+      -- Castling rights.
+      Append_Char (' ');
+      declare
+         Any : Boolean := False;
+      begin
+         if Pos.Castling.Light_Kingside then
+            Append_Char ('K'); Any := True;
+         end if;
+         if Pos.Castling.Light_Queenside then
+            Append_Char ('Q'); Any := True;
+         end if;
+         if Pos.Castling.Dark_Kingside then
+            Append_Char ('k'); Any := True;
+         end if;
+         if Pos.Castling.Dark_Queenside then
+            Append_Char ('q'); Any := True;
+         end if;
+         if not Any then
+            Append_Char ('-');
+         end if;
+      end;
+
+      -- En passant target.
+      Append_Char (' ');
+      if Pos.En_Passant_Valid then
+         Append_Square (Pos.En_Passant_Target);
+      else
+         Append_Char ('-');
+      end if;
+
+      -- Halfmove clock.
+      Append_Char (' ');
+      declare
+         Img : constant String := Natural'Image (Pos.Halfmove_Clock);
+      begin
+         Append_Str (Img (Img'First + 1 .. Img'Last));
+      end;
+
+      -- Fullmove number (not tracked, always 1).
+      Append_Str (" 1");
+
+      return Result (1 .. Len);
+   end Position_To_FEN;
 
 end Chess.FEN;

@@ -22,7 +22,7 @@ is
    type Resources_Type is limited new Ada.Finalization.Limited_Controlled
    with record
       Sheet   : Raylib.Texture;
-      UI_Font : Raylib.Font;
+      UI_Font : Raylib.Font;  -- all text: panel, menus, board coordinates
       Loaded  : Boolean := False;
    end record;
 

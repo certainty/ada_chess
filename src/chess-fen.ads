@@ -17,7 +17,7 @@
 with Chess.Engine;
 
 package Chess.FEN
-   with SPARK_Mode => On
+   with SPARK_Mode => Off  -- Position_To_FEN returns unconstrained String
 is
    use Chess.Engine;
 
@@ -36,5 +36,10 @@ is
 
    -- Message from the last failed Parse; empty after a success.
    function Last_Error return String;
+
+   -- Render a Position as a FEN string. The fullmove number is not
+   -- tracked by Position_Type and is always emitted as 1. The
+   -- repetition history cannot be represented in FEN and is omitted.
+   function Position_To_FEN (Pos : Position_Type) return String;
 
 end Chess.FEN;

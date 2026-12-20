@@ -523,7 +523,8 @@ is
       Pos     : Position_Type;
       Depth   : Natural;
       M       : out Move_Type;
-      Success : out Boolean)
+      Success : out Boolean;
+      Score   : out Integer)
    is
       Key       : Unsigned_64;
       E     : TT_Entry;
@@ -549,6 +550,7 @@ is
       then
          M := E.Best_Move;
          Success := True;
+         Score := E.Score;
          return;
       end if;
 
@@ -557,6 +559,7 @@ is
       if Count = 0 then
          M := Null_Move;
          Success := False;
+         Score := 0;
          return;
       end if;
 
@@ -605,6 +608,7 @@ is
 
       M := Best_Mv;
       Success := True;
+      Score := Best_Score;
    end Best_Move;
 
    ---------------------------------------------------------------------------
@@ -664,7 +668,8 @@ is
       Budget_MS     : Natural;
       M             : out Move_Type;
       Success       : out Boolean;
-      Depth_Reached : out Natural)
+      Depth_Reached : out Natural;
+      Score         : out Integer)
    is
       use type Ada.Real_Time.Time;
       use type Ada.Real_Time.Time_Span;
@@ -679,6 +684,7 @@ is
       Best_So_Far : Move_Type;
       Found_Any   : Boolean := False;
       Last_Depth  : Natural := 0;
+      Last_Score  : Integer := 0;
 
       function Elapsed_MS return Natural is
         (Natural (Ada.Real_Time.To_Duration
@@ -687,6 +693,7 @@ is
       M := Null_Move;
       Success := False;
       Depth_Reached := 0;
+      Score := 0;
 
       for D in 1 .. Max_Depth loop
          if Found_Any and then Elapsed_MS >= Effective_Budget_MS then
@@ -694,14 +701,16 @@ is
          end if;
 
          declare
-            Iter_M  : Move_Type;
-            Iter_OK : Boolean;
+            Iter_M     : Move_Type;
+            Iter_OK    : Boolean;
+            Iter_Score : Integer;
          begin
-            Best_Move (TT, Pos, D, Iter_M, Iter_OK);
+            Best_Move (TT, Pos, D, Iter_M, Iter_OK, Iter_Score);
             if Iter_OK then
                Best_So_Far := Iter_M;
                Found_Any := True;
                Last_Depth := D;
+               Last_Score := Iter_Score;
             else
                exit;
             end if;
@@ -712,6 +721,7 @@ is
          M := Best_So_Far;
          Success := True;
          Depth_Reached := Last_Depth;
+         Score := Last_Score;
       end if;
    end Best_Move_Iterative;
 

@@ -36,11 +36,15 @@ is
       with Pre => Idx <= 63;
 
    -- Population count (number of set bits).
-   function Popcount (BB : Bitboard) return Natural;
+   -- Hardware POPCNT instruction (single cycle on x86-64).
+   function Popcount (BB : Bitboard) return Natural
+      with SPARK_Mode => Off;
 
    -- Index of the lowest set bit. Precondition: BB /= 0.
+   -- Uses hardware BSF instruction (single cycle on x86-64).
    function Bitscan_Forward (BB : Bitboard) return Natural
-      with Pre => BB /= 0;
+      with Pre => BB /= 0,
+           SPARK_Mode => Off;
 
    -- Clear the lowest set bit.
    function Clear_Lowest_Bit (BB : Bitboard) return Bitboard is

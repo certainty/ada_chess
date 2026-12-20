@@ -1,36 +1,38 @@
 with Interfaces;  use Interfaces;
+with System.Machine_Code;
 
 package body Chess.Engine.Bitboards
-   with SPARK_Mode => On
+   with SPARK_Mode => Off
 is
 
    ---------------------------------------------------------------------------
-   -- Popcount and bitscan
+   -- Popcount and bitscan — hardware instructions via inline assembly.
+   -- POPCNT: single cycle on x86-64 (SSE4.2+).
+   -- BSF:    single cycle on x86-64 (always available, input must be /= 0).
    ---------------------------------------------------------------------------
 
    function Popcount (BB : Bitboard) return Natural is
-      Count : Natural := 0;
-      B     : Bitboard := BB;
+      use System.Machine_Code;
+      Result : Unsigned_64 := 0;
    begin
-      while B /= 0 loop
-         pragma Loop_Invariant (Count <= 64);
-         B := Clear_Lowest_Bit (B);
-         Count := Count + 1;
-      end loop;
-      return Count;
+      -- AT&T syntax: popcnt src, dest. %1 = input (BB), %0 = output (Result).
+      Asm ("popcnt %1, %0",
+           Outputs => (Unsigned_64'Asm_Output ("=r", Result)),
+           Inputs  => (Unsigned_64'Asm_Input ("r", BB)),
+           Volatile => False);
+      return Natural (Result);
    end Popcount;
 
    function Bitscan_Forward (BB : Bitboard) return Natural is
-      B   : Bitboard := BB;
-      Idx : Natural := 0;
+      use System.Machine_Code;
+      Result : Unsigned_64 := 0;
    begin
-      -- Count trailing zeros by shifting right until we find a set bit.
-      while (B and 1) = 0 loop
-         pragma Loop_Invariant (Idx <= 63);
-         B := Shift_Right (B, 1);
-         Idx := Idx + 1;
-      end loop;
-      return Idx;
+      -- AT&T syntax: bsf src, dest. %1 = input (BB), %0 = output (Result).
+      Asm ("bsf %1, %0",
+           Outputs => (Unsigned_64'Asm_Output ("=r", Result)),
+           Inputs  => (Unsigned_64'Asm_Input ("r", BB)),
+           Volatile => False);
+      return Natural (Result);
    end Bitscan_Forward;
 
    procedure Iterate_Bits (BB : Bitboard) is

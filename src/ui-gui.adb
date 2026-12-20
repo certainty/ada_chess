@@ -464,6 +464,14 @@ package body Ui.Gui is
       Show_Animation   : Boolean := True;
       Show_Arrows      : Boolean := True;
 
+      -- Help overlay state (? key toggles).
+      Help_Open : Boolean := False;
+
+      -- Game review state: after game over, step through moves with
+      -- Left/Right arrows. Review_Ply is the ply being viewed (0 = start).
+      Review_Mode : Boolean := False;
+      Review_Ply  : Natural := 0;
+
       -- New Game dialog state: pending opponent (0 = engine, 1 = human)
       -- and side (0 = Light, 1 = Dark) selections.
       New_Game_Open : Boolean := False;
@@ -963,6 +971,8 @@ package body Ui.Gui is
          Search_Gen := Search_Gen + 1;  -- invalidate in-flight searches
          State.Hint_Valid := False;
          Clear_User_Arrows;
+         Review_Mode := False;
+         Help_Open   := False;
          State.Pos           := Start_Position;
          State.History_Count := 0;
          Reset_Tracker (State.Rep_Tracker);
@@ -1065,6 +1075,74 @@ package body Ui.Gui is
          Update_Status;
       end Undo_Move;
 
+      -------------------------------------------------------------------------
+      -- Game review: after game over, step through moves with Left/Right
+      -- arrows. The board shows the position at Review_Ply by replaying
+      -- from the start position. State.Pos is never modified — only the
+      -- view model is updated for display.
+      -------------------------------------------------------------------------
+
+      -- Replay from start to the given ply and sync the view.
+      procedure Replay_To_Ply (Ply : Natural) is
+         Review_Pos : Position_Type := Start_Position;
+      begin
+         for I in 0 .. Ply - 1 loop
+            exit when I >= State.History_Count;
+            Apply_Move (Review_Pos, State.Move_History (Natural (I)));
+         end loop;
+         State.View.Animation_Active := False;
+         Sync_View (State.View, Review_Pos);
+         -- Highlight the last move played at this ply.
+         if Ply > 0 and then Ply <= State.History_Count then
+            State.View.Last_Move := True;
+            State.View.Last_From :=
+              State.Move_History (Natural (Ply - 1)).Source;
+            State.View.Last_To :=
+              State.Move_History (Natural (Ply - 1)).Target;
+         else
+            State.View.Last_Move := False;
+         end if;
+      end Replay_To_Ply;
+
+      -- Enter review mode at the final position.
+      procedure Enter_Review is
+      begin
+         if not Game_Over or else State.History_Count = 0 then
+            return;
+         end if;
+         Review_Mode := True;
+         Review_Ply  := State.History_Count;
+         Replay_To_Ply (Review_Ply);
+      end Enter_Review;
+
+      -- Navigate review by Step plies (-1 = back, +1 = forward).
+      procedure Review_Navigate (Step : Integer) is
+         New_Ply : Integer;
+      begin
+         if not Review_Mode then
+            return;
+         end if;
+         New_Ply := Integer (Review_Ply) + Step;
+         if New_Ply < 0 then
+            New_Ply := 0;
+         elsif New_Ply > Integer (State.History_Count) then
+            New_Ply := Integer (State.History_Count);
+         end if;
+         Review_Ply := Natural (New_Ply);
+         Replay_To_Ply (Review_Ply);
+      end Review_Navigate;
+
+      -- Exit review mode, restoring the view to the current position.
+      procedure Exit_Review is
+      begin
+         if not Review_Mode then
+            return;
+         end if;
+         Review_Mode := False;
+         State.View.Animation_Active := False;
+         Sync_View (State.View, State.Pos);
+      end Exit_Review;
+
       -- Click-to-move input (ported from handleInput in UI/Gui.hs,
       -- without the drag-and-drop part). Board contents are read from
       -- the view model; the engine is only consulted to materialize moves.
@@ -1076,9 +1154,12 @@ package body Ui.Gui is
          M     : Move_Type;
          OK    : Boolean;
       begin
-         -- Modal dialogs and open menus swallow all board input.
+         -- Modal dialogs, open menus, help overlay, and review mode
+         -- swallow all board input.
          if Settings_Open or else New_Game_Open or else Promo_Open
            or else Open_Menu /= No_Menu
+           or else Help_Open
+           or else Review_Mode
          then
             return;
          end if;
@@ -2426,7 +2507,10 @@ package body Ui.Gui is
          -- Turn indicator, with the eval label right-aligned.
          declare
             Turn : constant String :=
-              (if Cfg.Self_Play
+              (if Review_Mode
+               then "Review " & Num_Image (Review_Ply) & "/"
+                    & Num_Image (State.History_Count) & "  </>"
+               elsif Cfg.Self_Play
                then (if Self_Play_Paused
                      then "Paused"
                      elsif Search_Active
@@ -2443,7 +2527,8 @@ package body Ui.Gui is
                else (case State.Pos.Side_To_Move is
                        when Player_A => "Light to move",
                        when Player_B => "Dark to move"));
-            Lbl : constant String := Eval_Label;
+            Lbl : constant String :=
+              (if Review_Mode then "" else Eval_Label);
          begin
             DrawTextEx (Res.UI_Font, Turn,
                         Vec (CXI + Panel_Pad, Y), 14.0, 1.0, LIGHTGRAY);
@@ -2569,6 +2654,62 @@ package body Ui.Gui is
          end;
       end Draw_Result_Overlay;
 
+      -- Keyboard shortcut help overlay, toggled with ? and dismissed
+      -- with Escape or ?. Drawn over a dimmed window like the modal
+      -- dialogs.
+      procedure Draw_Help_Overlay is
+         Overlay_W   : constant := 440;
+         Overlay_H   : constant := 340;
+         X           : constant Integer :=
+           (Window_Width (Cfg) - Overlay_W) / 2;
+         Y           : constant Integer :=
+           (Window_Height (Cfg) - Overlay_H) / 2;
+         Line_H      : constant := 26;
+         FY          : Integer := Y + 50;
+         FX          : constant Integer := X + 24;
+
+         procedure Shortcut (Key, Desc : String) is
+         begin
+            DrawTextEx (Res.UI_Font, Key, Vec (FX, FY), 15.0, 1.0, YELLOW);
+            DrawTextEx (Res.UI_Font, Desc, Vec (FX + 150, FY), 15.0, 1.0,
+                        LIGHTGRAY);
+            FY := FY + Line_H;
+         end Shortcut;
+      begin
+         if not Help_Open then
+            return;
+         end if;
+
+         -- Dim the window behind the overlay.
+         DrawRectangleRec
+           (Rect (0, 0, Window_Width (Cfg), Window_Height (Cfg)),
+            (0, 0, 0, 140));
+
+         -- Overlay panel.
+         DrawRectangleRec
+           (Rect (X, Y, Overlay_W, Overlay_H), (30, 30, 35, 255));
+         DrawRectangleLinesEx
+           (Rect (X, Y, Overlay_W, Overlay_H), 2.0, (80, 80, 90, 255));
+
+         DrawTextEx (Res.UI_Font, "Keyboard Shortcuts",
+                     Vec (FX, Y + 16), 20.0, 1.0, WHITE);
+
+         Shortcut ("Click piece",  "Select / show legal targets");
+         Shortcut ("Click target", "Make move");
+         Shortcut ("F",            "Flip board orientation");
+         Shortcut ("Ctrl+Z / BkSp", "Undo last move");
+         Shortcut ("H",            "Show hint (best move arrow)");
+         Shortcut ("Right-drag",   "Draw analysis arrow");
+         Shortcut ("Ctrl+click",   "Draw arrow (source, then target)");
+         Shortcut ("Space",        "Pause/resume self-play");
+         Shortcut ("Left/Right",   "Review moves (after game over)");
+         Shortcut ("?",            "Toggle this help");
+         Shortcut ("Esc",          "Close dialog / exit review");
+
+         DrawTextEx (Res.UI_Font, "Press ? or Esc to close",
+                     Vec (FX, Y + Overlay_H - 30), 13.0, 1.0, DARKGRAY);
+      end Draw_Help_Overlay;
+
    begin
       Chess.Engine.Search.Init_TT (State.TT);
       Chess.Engine.Search.Init_TT (Task_TT.all);
@@ -2604,10 +2745,14 @@ package body Ui.Gui is
          while not WindowShouldClose loop
             Update_Animation;
 
-            -- Escape closes any open dialog or menu; with nothing open
-            -- it clears the analysis arrows.
+            -- Escape closes any open dialog, menu, or overlay; with
+            -- nothing open it clears the analysis arrows.
             if Boolean (IsKeyPressed (KEY_ESCAPE)) then
-               if Settings_Open then
+               if Help_Open then
+                  Help_Open := False;
+               elsif Review_Mode then
+                  Exit_Review;
+               elsif Settings_Open then
                   Settings_Open := False;
                   Spinner_Edit  := C.C_bool (False);
                elsif New_Game_Open then
@@ -2621,11 +2766,41 @@ package body Ui.Gui is
                end if;
             end if;
 
+            -- ? toggles the keyboard shortcut help overlay.
+            if Boolean (IsKeyPressed (KEY_SLASH))
+              and then (Boolean (IsKeyDown (KEY_LEFT_SHIFT))
+                        or else Boolean (IsKeyDown (KEY_RIGHT_SHIFT)))
+            then
+               Help_Open := not Help_Open;
+            end if;
+
+            -- Game review: Left/Right arrows step through moves after
+            -- game over. Enter review on first arrow press.
+            if Game_Over
+              and then not Settings_Open
+              and then not New_Game_Open
+              and then not Promo_Open
+              and then not Help_Open
+            then
+               if Boolean (IsKeyPressed (KEY_LEFT)) then
+                  if not Review_Mode then
+                     Enter_Review;
+                  end if;
+                  Review_Navigate (-1);
+               elsif Boolean (IsKeyPressed (KEY_RIGHT)) then
+                  if not Review_Mode then
+                     Enter_Review;
+                  end if;
+                  Review_Navigate (1);
+               end if;
+            end if;
+
             -- Flip board orientation with the F key.
             if Boolean (IsKeyPressed (KEY_F))
               and then not Settings_Open
               and then not New_Game_Open
               and then not Promo_Open
+              and then not Help_Open
             then
                Flip_Orientation;
             end if;
@@ -2634,6 +2809,7 @@ package body Ui.Gui is
             if not Settings_Open
               and then not New_Game_Open
               and then not Promo_Open
+              and then not Help_Open
               and then
                 (((Boolean (IsKeyDown (KEY_LEFT_CONTROL))
                    or else Boolean (IsKeyDown (KEY_RIGHT_CONTROL)))
@@ -2644,7 +2820,9 @@ package body Ui.Gui is
             end if;
 
             -- Hint with the H key.
-            if Boolean (IsKeyPressed (KEY_H)) then
+            if Boolean (IsKeyPressed (KEY_H))
+              and then not Help_Open
+            then
                Show_Hint;
             end if;
 
@@ -2654,6 +2832,7 @@ package body Ui.Gui is
               and then not Settings_Open
               and then not New_Game_Open
               and then not Promo_Open
+              and then not Help_Open
               and then Open_Menu = No_Menu
             then
                Self_Play_Paused := not Self_Play_Paused;
@@ -2683,6 +2862,7 @@ package body Ui.Gui is
             Draw_Settings_Dialog;
             Draw_New_Game_Dialog;
             Draw_Promotion_Dialog;
+            Draw_Help_Overlay;
             EndDrawing;
          end loop;
       end if;

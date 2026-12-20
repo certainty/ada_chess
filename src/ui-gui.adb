@@ -959,7 +959,6 @@ package body Ui.Gui is
          State.Pos           := Start_Position;
          State.History_Count := 0;
          Reset_Tracker (State.Rep_Tracker);
-         Push_Key (State.Rep_Tracker, Chess.Engine.Zobrist.Hash (State.Pos));
          State.Captured      := [others => [others => 0]];
          State.Result        := Ongoing;
          State.Resigned      := False;
@@ -1043,7 +1042,6 @@ package body Ui.Gui is
          State.Pos           := Start_Position;
          State.History_Count := 0;
          Reset_Tracker (State.Rep_Tracker);
-         Push_Key (State.Rep_Tracker, Chess.Engine.Zobrist.Hash (State.Pos));
          State.Captured      := [others => [others => 0]];
          State.Result        := Ongoing;
          State.Resigned      := False;

@@ -1,11 +1,13 @@
 with Ada.Text_IO;
 with Ada.Command_Line;
 with Ada.Strings.Unbounded;
+with Ada.Real_Time;
 with Chess;
 with Chess.Engine;
 with Chess.Engine.Eval;
 with Chess.Engine.Search;
 with Chess.Engine.Zobrist;
+with Chess.FEN;
 with Chess.Polyglot;
 with Chess.UCI;
 with Chess.Benchmark;
@@ -173,6 +175,45 @@ procedure Ada_Chess is
          Ada.Text_IO.Put_Line ("No best move found (FAIL)");
       end if;
    end Test_Search;
+
+   procedure Test_Parallel_Scaling is
+      use type Ada.Real_Time.Time;
+      use type Ada.Real_Time.Time_Span;
+      M       : Move_Type;
+      OK      : Boolean;
+      D       : Natural;
+      S       : Integer;
+      Start_T : Ada.Real_Time.Time;
+      Elapsed : Duration;
+   begin
+      Pos := Start_Position;
+      -- Use a middlegame position for meaningful search.
+      Chess.FEN.Parse
+        ("r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3",
+         Pos, OK);
+      if not OK then
+         Ada.Text_IO.Put_Line ("FEN parse failed");
+         return;
+      end if;
+
+      Ada.Text_IO.Put_Line ("Parallel scaling test (depth 99, 2000ms time budget)");
+      Ada.Text_IO.Put_Line ("Higher depth reached = better scaling");
+      Ada.Text_IO.New_Line;
+
+      for T in 1 .. 8 loop
+         Start_T := Ada.Real_Time.Clock;
+         Chess.Engine.Search.Best_Move_Parallel
+           (Pos, 99, 2000, T, M, OK, D, S);
+         Elapsed := Ada.Real_Time.To_Duration
+           (Ada.Real_Time.Clock - Start_T);
+         Ada.Text_IO.Put_Line
+           ("Threads:" & Natural'Image (T) &
+            "  Time:" & Duration'Image (Elapsed) & "s" &
+            "  Depth:" & Natural'Image (D) &
+            "  Score:" & Integer'Image (S) &
+            "  OK:" & Boolean'Image (OK));
+      end loop;
+   end Test_Parallel_Scaling;
 
    procedure Test_Zobrist is
       H1, H2 : Unsigned_64;
@@ -380,6 +421,10 @@ begin
      and then Ada.Command_Line.Argument (1) = "--test-search"
    then
       Test_Search;
+   elsif Ada.Command_Line.Argument_Count >= 1
+     and then Ada.Command_Line.Argument (1) = "--bench-threads"
+   then
+      Test_Parallel_Scaling;
    elsif Ada.Command_Line.Argument_Count >= 1
      and then Ada.Command_Line.Argument (1) = "--test-modules"
    then

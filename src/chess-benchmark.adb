@@ -55,7 +55,6 @@ package body Chess.Benchmark is
       Chess.Engine.Search.Init_TT (Our_TT_Access.all);
       Chess.Engine.Search.Init_TT (TT_Access.all);
       Reset_Tracker (Tracker);
-      Push_Key (Tracker, Chess.Engine.Zobrist.Hash (Pos));
 
       if Opp_Active then
          Chess.UCI_Client.New_Game (Opp);

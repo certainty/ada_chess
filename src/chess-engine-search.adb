@@ -422,9 +422,14 @@ is
          Next_Pos := Pos;
          Apply_Move (Next_Pos, Moves (I));
 
-         -- Late Move Reduction: for quiet moves beyond the first few,
-         -- at sufficient depth, search at reduced depth first with a
-         -- null window. Re-search at full depth only if it beats alpha.
+         -- Principal Variation Search + Late Move Reduction.
+         --
+         -- First move (the PV move): full window, full depth.
+         -- Later moves: null window (A, A+1) first -- in a well-ordered
+         -- list most fail low and the narrow window prunes heavily.
+         -- Only moves that beat alpha get re-searched:
+         --   LMR path:  reduced depth → full depth null window → full window
+         --   Normal path: full depth null window → full window
          declare
             Is_Quiet : constant Boolean :=
               not Is_Capture (Pos, Moves (I))
@@ -435,22 +440,39 @@ is
               and then Depth >= 3
               and then not Is_In_Check (Pos, Player_Color (Pos.Side_To_Move));
          begin
-            if Do_LMR then
-               -- Reduced-depth search with null window around alpha.
+            if I = 0 then
+               -- PV move: full window, full depth.
+               Negamax (TT, Next_Pos, Ply + 1, Depth - 1, -Beta, -A, S);
+               S := -S;
+            elsif Do_LMR then
+               -- LMR: reduced depth, null window.
                Negamax
                  (TT, Next_Pos, Ply + 1, Depth - 2,
                   -A - 1, -A, S);
                S := -S;
                if S > A then
-                  -- Promising: re-search at full depth.
+                  -- Beat alpha at reduced depth: full depth, null window.
                   Negamax
                     (TT, Next_Pos, Ply + 1, Depth - 1,
-                     -Beta, -A, S);
+                     -A - 1, -A, S);
                   S := -S;
+                  if S > A and then S < Beta then
+                     -- Still promising: full window for the exact score.
+                     Negamax
+                       (TT, Next_Pos, Ply + 1, Depth - 1,
+                        -Beta, -A, S);
+                     S := -S;
+                  end if;
                end if;
             else
-               Negamax (TT, Next_Pos, Ply + 1, Depth - 1, -Beta, -A, S);
+               -- PVS: full depth, null window first.
+               Negamax (TT, Next_Pos, Ply + 1, Depth - 1, -A - 1, -A, S);
                S := -S;
+               if S > A and then S < Beta then
+                  -- Failed high but not a beta cutoff: full window.
+                  Negamax (TT, Next_Pos, Ply + 1, Depth - 1, -Beta, -A, S);
+                  S := -S;
+               end if;
             end if;
          end;
 

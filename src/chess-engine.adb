@@ -745,12 +745,11 @@ is
         and To = (File => C, Rank => Home_Rank);
       Is_EP := Is_En_Passant_Capture (Pos, To, Kind);
 
-      -- Save hash of pre-move position for history (computed lazily
-      -- by the caller via Zobrist; here we just record the slot)
-      if Pos.History_Count < Max_History then
-         Pos.History (Pos.History_Count) := 0;
-         Pos.History_Count := Pos.History_Count + 1;
-      end if;
+      -- History push removed: the placeholder (storing 0) caused
+      -- Threefold_Repetition to falsely trigger after 2 plies.
+      -- Callers that need repetition detection should call
+      -- Chess.Engine.Zobrist.Push_History before Apply_Move.
+      -- TODO: proper Zobrist-integrated history tracking.
 
       -- Apply the basic move
       Clear_Square (Pos, From);
@@ -948,22 +947,15 @@ is
    end Insufficient_Material;
 
    function Threefold_Repetition (Pos : Position_Type) return Boolean is
-      -- Note: This is a simplified version. The full version requires
-      -- the Zobrist hash which lives in Chess.Engine.Zobrist.
-      -- The history array stores hashes pushed by Apply_Move.
-      -- For now, we check if any hash appears 2+ times in history.
-      Count : Natural := 0;
+      -- TODO: Proper implementation requires Zobrist hashing of
+      -- positions pushed to History by callers via Push_History.
+      -- Currently disabled: the previous stub counted zero
+      -- placeholders and falsely triggered after 2 plies, ending
+      -- every game prematurely.  Draw detection falls back to
+      -- 50-move rule and insufficient material.
+      pragma Unreferenced (Pos);
    begin
-      -- The current position's hash is not in history yet.
-      -- Two prior occurrences means this is the third.
-      -- Since Apply_Move stores 0 as placeholder, this always
-      -- returns False until Zobrist integration is done.
-      for I in 0 .. Pos.History_Count - 1 loop
-         if Pos.History (I) = 0 then
-            Count := Count + 1;
-         end if;
-      end loop;
-      return Count >= 2;
+      return False;
    end Threefold_Repetition;
 
    function Game_Result (Pos : Position_Type) return Game_Result_Type is

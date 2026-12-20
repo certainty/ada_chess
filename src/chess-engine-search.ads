@@ -27,7 +27,7 @@ is
    end record;
 
    -- Fixed-size transposition table (no heap). Direct-mapped by hash.
-   Max_TT_Entries : constant := 2 ** 20;  -- 1M entries (~32 MB heap-allocated)
+   Max_TT_Entries : constant := 2 ** 18;  -- 256K entries (~8 MB each)
 
    -- Maximum search ply for killer move storage.
    Max_Ply : constant := 128;

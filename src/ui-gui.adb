@@ -563,7 +563,8 @@ package body Ui.Gui is
             Gen       : Natural;
             Use_UCI   : Boolean;
             UCI_Path  : Ada.Strings.Unbounded.Unbounded_String;
-            UCI_Elo   : Natural);
+            UCI_Elo   : Natural;
+            Threads   : Positive);
       end Engine_Task_Type;
 
       task body Engine_Task_Type is
@@ -574,6 +575,7 @@ package body Ui.Gui is
          P_Use_UCI : Boolean := False;
          P_UCI_Path : Ada.Strings.Unbounded.Unbounded_String;
          P_UCI_Elo : Natural := 0;
+         P_Threads : Positive := 1;
          M         : Move_Type;
          OK        : Boolean;
          D         : Natural;
@@ -590,7 +592,8 @@ package body Ui.Gui is
                   Gen       : Natural;
                   Use_UCI   : Boolean;
                   UCI_Path  : Ada.Strings.Unbounded.Unbounded_String;
-                  UCI_Elo   : Natural)
+                  UCI_Elo   : Natural;
+                  Threads   : Positive)
                do
                   P         := Pos;
                   P_Depth   := Depth;
@@ -599,6 +602,7 @@ package body Ui.Gui is
                   P_Use_UCI := Use_UCI;
                   P_UCI_Path := UCI_Path;
                   P_UCI_Elo := UCI_Elo;
+                  P_Threads := Threads;
                end Start;
             or
                terminate;
@@ -621,8 +625,13 @@ package body Ui.Gui is
                   OK := False;
                end if;
             else
-               Chess.Engine.Search.Best_Move_Iterative
-                 (Task_TT.all, P, P_Depth, P_Budget, M, OK, D, S);
+               if P_Threads > 1 then
+                  Chess.Engine.Search.Best_Move_Parallel
+                    (P, P_Depth, P_Budget, P_Threads, M, OK, D, S);
+               else
+                  Chess.Engine.Search.Best_Move_Iterative
+                    (Task_TT.all, P, P_Depth, P_Budget, M, OK, D, S);
+               end if;
             end if;
             Search_Result.Set (M, OK, P_Gen);
          end loop;
@@ -1300,7 +1309,8 @@ package body Ui.Gui is
                Engine_Task.Start
                  (State.Pos, Cfg.Engine_Depth, Cfg.Engine_Time_MS,
                   Search_Gen,
-                  Use_UCI, Cfg.UCI_Engine_Path, Cfg.UCI_Elo);
+                  Use_UCI, Cfg.UCI_Engine_Path, Cfg.UCI_Elo,
+                  Cfg.Search_Threads);
                Search_Active := True;
             end if;
          end;

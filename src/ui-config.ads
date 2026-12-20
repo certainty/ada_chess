@@ -31,6 +31,7 @@ is
       Engine_Vs_UCI : Boolean := False;  -- True: internal engine vs UCI engine
       UCI_Side      : Chess.Color_Type := Chess.Dark;  -- side the UCI engine plays
       UCI_Elo       : Natural := 0;  -- 0 = full strength; else cap via UCI_Elo option
+      Search_Threads : Positive := 1;  -- parallel search threads (1 = single-threaded)
       Engine_Depth : Positive;  -- max search depth for the engine's moves
       Engine_Time_MS : Positive; -- time budget per engine move (milliseconds)
       Use_Book     : Boolean;   -- check Polyglot opening book before searching
@@ -68,6 +69,7 @@ is
       Engine_Vs_UCI   => False,
       UCI_Side        => Chess.Dark,
       UCI_Elo         => 0,
+      Search_Threads  => 1,
       Engine_Depth    => 3,
       Engine_Time_MS  => 1000,
       Use_Book        => True,

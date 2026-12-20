@@ -225,6 +225,7 @@ procedure Ada_Chess is
       Book_Path : constant String := Find_Arg ("--book");
       UCI_Path  : constant String := Find_Arg ("--uci-engine");
       Elo_Str   : constant String := Find_Arg ("--uci-elo");
+      Thr_Str   : constant String := Find_Arg ("--threads");
    begin
       if Book_Path'Length > 0 then
          C.Book_Path := Ada.Strings.Unbounded.To_Unbounded_String (Book_Path);
@@ -240,6 +241,15 @@ procedure Ada_Chess is
             when Constraint_Error =>
                Ada.Text_IO.Put_Line
                  ("Invalid Elo value: " & Elo_Str & " (expected integer)");
+         end;
+      end if;
+      if Thr_Str'Length > 0 then
+         begin
+            C.Search_Threads := Positive'Value (Thr_Str);
+         exception
+            when Constraint_Error =>
+               Ada.Text_IO.Put_Line
+                 ("Invalid threads value: " & Thr_Str & " (expected positive integer)");
          end;
       end if;
    end Apply_CLI_Paths;

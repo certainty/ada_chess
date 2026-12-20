@@ -8,6 +8,7 @@
 ------------------------------------------------------------------------------
 
 with Ada.Real_Time;
+with Ada.Unchecked_Deallocation;
 with Chess.Engine.Eval;
 with Chess.Engine.Zobrist;
 
@@ -815,6 +816,11 @@ is
    type Position_Access is access constant Position_Type;
    type Move_Array_Access is access all Move_Array;
    type Natural_Array_Access is access all Natural_Array;
+   type TT_Access_Type is access TT_Type;
+   procedure Free_TT is new Ada.Unchecked_Deallocation
+     (TT_Type, TT_Access_Type);
+   procedure Free_Indices is new Ada.Unchecked_Deallocation
+     (Natural_Array, Natural_Array_Access);
 
    -- One worker task: searches its assigned subset of root moves.
    task type Search_Worker
@@ -829,7 +835,7 @@ is
    end Search_Worker;
 
    task body Search_Worker is
-      TT_Access : constant access TT_Type := new TT_Type;
+      TT_Access : TT_Access_Type := new TT_Type;
       Best_Mv   : Move_Type := Null_Move;
       Best_Scr  : Integer := -Infinity;
       Best_Dep  : Natural := 0;
@@ -904,10 +910,12 @@ is
       end loop;
 
       Collector.Submit (Best_Mv, Best_Scr, Best_Dep, Found);
+      Free_TT (TT_Access);
    exception
       when others =>
          -- Never leave the collector hanging: submit failure.
          Collector.Submit (Null_Move, -Infinity, 0, False);
+         Free_TT (TT_Access);
    end Search_Worker;
 
    type Worker_Access is access Search_Worker;
@@ -968,6 +976,7 @@ is
          Num_Workers : constant Positive := Positive'Min (Num_Threads, Count);
          Collector   : aliased Result_Collector (Num_Workers);
          Workers     : array (0 .. Num_Workers - 1) of Worker_Access;
+         Indices_Arr : array (0 .. Num_Workers - 1) of Natural_Array_Access;
          Pos_Copy    : aliased Position_Type := Pos;
          Pos_Access  : constant Position_Access := Pos_Copy'Unchecked_Access;
          Moves_Access : constant Move_Array_Access := Moves'Unchecked_Access;
@@ -987,6 +996,7 @@ is
                   end if;
                end loop;
 
+               Indices_Arr (W) := My_Indices;
                Workers (W) := new Search_Worker
                  (Collector => Collector'Unchecked_Access,
                   Pos          => Pos_Access,
@@ -1000,6 +1010,11 @@ is
 
          Collector.Wait_All;
          Collector.Get_Best (M, Score, Depth_Reached, Success);
+
+         -- Free the per-worker indices arrays (workers have submitted).
+         for W in Indices_Arr'Range loop
+            Free_Indices (Indices_Arr (W));
+         end loop;
       end;
    end Best_Move_Parallel;
 

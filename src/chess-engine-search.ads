@@ -27,7 +27,7 @@ is
    end record;
 
    -- Fixed-size transposition table (no heap). Direct-mapped by hash.
-   Max_TT_Entries : constant := 2 ** 16;  -- 65536 entries
+   Max_TT_Entries : constant := 2 ** 20;  -- 1M entries (~32 MB heap-allocated)
 
    -- Maximum search ply for killer move storage.
    Max_Ply : constant := 128;
@@ -105,6 +105,26 @@ is
       Pos           : Position_Type;
       Max_Depth     : Natural;
       Budget_MS     : Natural;
+      M             : out Move_Type;
+      Success       : out Boolean;
+      Depth_Reached : out Natural;
+      Score         : out Integer)
+     with SPARK_Mode => Off;
+
+   -- Parallel root search: splits root moves among Num_Threads tasks,
+   -- each searching its subset independently with its own TT. Returns
+   -- the best move found across all threads. With Num_Threads = 1,
+   -- equivalent to Best_Move_Iterative.
+   --
+   -- Root moves are ordered best-first before splitting, so lower-
+   -- indexed threads get the most promising moves. Each thread runs
+   -- iterative deepening on its subset with full alpha-beta internally.
+   -- No state is shared between threads (each has its own TT).
+   procedure Best_Move_Parallel
+     (Pos           : Position_Type;
+      Max_Depth     : Natural;
+      Budget_MS     : Natural;
+      Num_Threads   : Positive;
       M             : out Move_Type;
       Success       : out Boolean;
       Depth_Reached : out Natural;

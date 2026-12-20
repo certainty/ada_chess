@@ -349,7 +349,8 @@ package body Chess_Tests is
 
    procedure Test_Search (T : in out Test) is
       pragma Unreferenced (T);
-      TT     : Chess.Engine.Search.TT_Type;
+      TT_Access : constant access Chess.Engine.Search.TT_Type :=
+        new Chess.Engine.Search.TT_Type;
       Pos    : constant Position_Type := Start_Position;
       M      : Move_Type;
       OK     : Boolean;
@@ -357,19 +358,19 @@ package body Chess_Tests is
       PV     : Move_Array;
       PV_Len : Natural;
    begin
-      Chess.Engine.Search.Init_TT (TT);
+      Chess.Engine.Search.Init_TT (TT_Access.all);
 
-      Chess.Engine.Search.Best_Move (TT, Pos, 1, M, OK, S);
+      Chess.Engine.Search.Best_Move (TT_Access.all, Pos, 1, M, OK, S);
       Assert (OK, "search depth 1 finds move");
       Assert (Is_Legal_Move (Pos, M), "depth 1 move is legal");
       Assert (abs S < 200, "depth 1 score near zero from startpos");
 
-      Chess.Engine.Search.Init_TT (TT);
-      Chess.Engine.Search.Best_Move (TT, Pos, 3, M, OK, S);
+      Chess.Engine.Search.Init_TT (TT_Access.all);
+      Chess.Engine.Search.Best_Move (TT_Access.all, Pos, 3, M, OK, S);
       Assert (OK, "search depth 3 finds move");
       Assert (Is_Legal_Move (Pos, M), "depth 3 move is legal");
 
-      Chess.Engine.Search.Extract_PV (TT, Pos, 10, PV, PV_Len);
+      Chess.Engine.Search.Extract_PV (TT_Access.all, Pos, 10, PV, PV_Len);
       Assert (PV_Len > 0, "PV extraction returns moves");
       Assert (PV_Len <= 10, "PV length within limit");
    end Test_Search;

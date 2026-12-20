@@ -47,6 +47,7 @@ package Chess.Benchmark is
       Opp_Elo     : Natural := 0;
       Opp_Depth   : Natural := 10;
       Opp_Time_MS : Natural := 1000;
+      Threads     : Positive := 1;
       Result      : out Benchmark_Result);
 
    -- Print a result summary to stdout.

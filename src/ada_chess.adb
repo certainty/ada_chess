@@ -129,18 +129,19 @@ procedure Ada_Chess is
    end Test_Eval;
 
    procedure Test_Search is
-      TT      : Chess.Engine.Search.TT_Type;
+      TT_Access : constant access Chess.Engine.Search.TT_Type :=
+        new Chess.Engine.Search.TT_Type;
       M       : Move_Type;
       OK      : Boolean;
       S       : Integer;
       PV      : Move_Array;
       PV_Len  : Natural;
    begin
-      Chess.Engine.Search.Init_TT (TT);
+      Chess.Engine.Search.Init_TT (TT_Access.all);
       Pos := Start_Position;
 
       Ada.Text_IO.Put_Line ("Searching depth 3...");
-      Chess.Engine.Search.Best_Move (TT, Pos, 3, M, OK, S);
+      Chess.Engine.Search.Best_Move (TT_Access.all, Pos, 3, M, OK, S);
       if OK then
          Ada.Text_IO.Put_Line ("Score:" & Integer'Image (S));
          Ada.Text_IO.Put_Line ("Best move: "
@@ -158,7 +159,7 @@ procedure Ada_Chess is
          end if;
 
          -- Extract PV
-         Chess.Engine.Search.Extract_PV (TT, Pos, 10, PV, PV_Len);
+         Chess.Engine.Search.Extract_PV (TT_Access.all, Pos, 10, PV, PV_Len);
          Ada.Text_IO.Put_Line ("PV length:" & Natural'Image (PV_Len));
          for I in 0 .. PV_Len - 1 loop
             Ada.Text_IO.Put ("  "
@@ -271,6 +272,7 @@ begin
       Ada.Text_IO.Put_Line ("  --bench-time MS Time budget per move in ms (default 1000)");
       Ada.Text_IO.Put_Line ("  --bench-opponent PATH  UCI engine opponent (default: self-play)");
       Ada.Text_IO.Put_Line ("  --bench-elo N   Opponent Elo cap (default: full strength)");
+      Ada.Text_IO.Put_Line ("  --threads N     Parallel search threads (default: 1)");
       Ada.Text_IO.Put_Line ("  --help, -h      Show this help");
       Ada.Text_IO.New_Line;
       Ada.Text_IO.Put_Line ("Strength levels (--level N):");
@@ -398,9 +400,11 @@ begin
          Opp_Str   : constant String := Find_Arg ("--bench-opponent");
          Elo_Str   : constant String := Find_Arg ("--bench-elo");
          Book_Str  : constant String := Find_Arg ("--book");
+         Thr_Str   : constant String := Find_Arg ("--threads");
          Depth     : Positive := 5;
          Time_MS   : Positive := 1000;
          Elo       : Natural := 0;
+         Threads   : Positive := 1;
          Bench_Res : Chess.Benchmark.Benchmark_Result;
       begin
          if Depth_Str'Length > 0 then
@@ -411,6 +415,9 @@ begin
          end if;
          if Elo_Str'Length > 0 then
             Elo := Natural'Value (Elo_Str);
+         end if;
+         if Thr_Str'Length > 0 then
+            Threads := Positive'Value (Thr_Str);
          end if;
 
          Chess.Benchmark.Run
@@ -423,6 +430,7 @@ begin
             Opp_Elo     => Elo,
             Opp_Depth   => Depth,
             Opp_Time_MS => Time_MS,
+            Threads     => Threads,
             Result      => Bench_Res);
 
          Chess.Benchmark.Print_Result

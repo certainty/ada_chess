@@ -747,4 +747,260 @@ is
       end if;
    end Best_Move_Iterative;
 
+   ---------------------------------------------------------------------------
+   -- Parallel root search
+   ---------------------------------------------------------------------------
+
+   type Natural_Array is array (Natural range <>) of Natural;
+
+   -- Protected collector for thread results.
+   protected type Result_Collector (Expected : Positive) is
+      procedure Submit
+        (M     : Move_Type;
+         Score : Integer;
+         Depth : Natural;
+         OK    : Boolean);
+      entry Wait_All;
+      procedure Get_Best
+        (M     : out Move_Type;
+         Score : out Integer;
+         Depth : out Natural;
+         OK    : out Boolean);
+   private
+      Received   : Natural := 0;
+      Best_Score : Integer := -Infinity;
+      Best_Mv    : Move_Type := Null_Move;
+      Best_Depth : Natural := 0;
+      Best_OK    : Boolean := False;
+   end Result_Collector;
+
+   protected body Result_Collector is
+      procedure Submit
+        (M     : Move_Type;
+         Score : Integer;
+         Depth : Natural;
+         OK    : Boolean)
+      is
+      begin
+         Received := Received + 1;
+         if OK and then (not Best_OK or else Score > Best_Score) then
+            Best_Score := Score;
+            Best_Mv    := M;
+            Best_Depth := Depth;
+            Best_OK    := True;
+         end if;
+      end Submit;
+
+      entry Wait_All when Received >= Expected is
+      begin
+         null;
+      end Wait_All;
+
+      procedure Get_Best
+        (M     : out Move_Type;
+         Score : out Integer;
+         Depth : out Natural;
+         OK    : out Boolean)
+      is
+      begin
+         M     := Best_Mv;
+         Score := Best_Score;
+         Depth := Best_Depth;
+         OK    := Best_OK;
+      end Get_Best;
+   end Result_Collector;
+
+   -- Shared data passed to worker tasks via access types (task
+   -- discriminants must be discrete or access types).
+   type Position_Access is access constant Position_Type;
+   type Move_Array_Access is access all Move_Array;
+   type Natural_Array_Access is access all Natural_Array;
+
+   -- One worker task: searches its assigned subset of root moves.
+   task type Search_Worker
+     (Collector    : not null access Result_Collector;
+      Pos          : Position_Access;
+      All_Moves    : Move_Array_Access;
+      Move_Indices : Natural_Array_Access;
+      Num_Moves    : Natural;
+      Max_Depth    : Natural;
+      Budget_MS    : Natural)
+   is
+   end Search_Worker;
+
+   task body Search_Worker is
+      TT_Access : constant access TT_Type := new TT_Type;
+      Best_Mv   : Move_Type := Null_Move;
+      Best_Scr  : Integer := -Infinity;
+      Best_Dep  : Natural := 0;
+      Found     : Boolean := False;
+
+      use type Ada.Real_Time.Time;
+      use type Ada.Real_Time.Time_Span;
+      Start_Time : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
+      Safety_Margin_MS : constant := 10;
+      Effective_Budget_MS : constant Natural :=
+        (if Budget_MS > Safety_Margin_MS
+         then Budget_MS - Safety_Margin_MS
+         else Budget_MS);
+
+      function Elapsed_MS return Natural is
+        (Natural (Ada.Real_Time.To_Duration
+          (Ada.Real_Time.Clock - Start_Time) * 1000.0));
+   begin
+      Init_TT (TT_Access.all);
+
+      for D in 1 .. Max_Depth loop
+         exit when Found and then Elapsed_MS >= Effective_Budget_MS;
+         exit when Num_Moves = 0;
+
+         declare
+            Iter_Best_Mv  : Move_Type := Null_Move;
+            Iter_Best_Scr : Integer := -Infinity;
+            Iter_Found    : Boolean := False;
+            Next_Pos      : Position_Type;
+            S             : Integer;
+            A             : Integer := -Infinity;
+            Child_Depth   : constant Natural := (if D = 0 then 0 else D - 1);
+         begin
+            for I in 1 .. Num_Moves loop
+               Next_Pos := Pos.all;
+               Apply_Move (Next_Pos, All_Moves.all (Move_Indices.all (I)));
+
+               if I = 1 then
+                  Negamax (TT_Access.all, Next_Pos, 1, Child_Depth,
+                           -Infinity, Infinity, S);
+                  S := -S;
+               else
+                  Negamax (TT_Access.all, Next_Pos, 1, Child_Depth,
+                           -A - 1, -A, S);
+                  S := -S;
+                  if S > A then
+                     Negamax (TT_Access.all, Next_Pos, 1, Child_Depth,
+                              -Infinity, -A, S);
+                     S := -S;
+                  end if;
+               end if;
+
+               if S > Iter_Best_Scr then
+                  Iter_Best_Scr := S;
+                  Iter_Best_Mv  := All_Moves.all (Move_Indices.all (I));
+                  Iter_Found    := True;
+               end if;
+               if S > A then
+                  A := S;
+               end if;
+            end loop;
+
+            if Iter_Found then
+               Best_Mv  := Iter_Best_Mv;
+               Best_Scr := Iter_Best_Scr;
+               Best_Dep := D;
+               Found    := True;
+            else
+               exit;
+            end if;
+         end;
+      end loop;
+
+      Collector.Submit (Best_Mv, Best_Scr, Best_Dep, Found);
+   exception
+      when others =>
+         -- Never leave the collector hanging: submit failure.
+         Collector.Submit (Null_Move, -Infinity, 0, False);
+   end Search_Worker;
+
+   type Worker_Access is access Search_Worker;
+
+   procedure Best_Move_Parallel
+     (Pos           : Position_Type;
+      Max_Depth     : Natural;
+      Budget_MS     : Natural;
+      Num_Threads   : Positive;
+      M             : out Move_Type;
+      Success       : out Boolean;
+      Depth_Reached : out Natural;
+      Score         : out Integer)
+   is
+      Moves     : aliased Move_Array;
+      Count     : Natural;
+      Key       : Unsigned_64;
+      E         : TT_Entry;
+      Found_TT  : Boolean;
+   begin
+      M := Null_Move;
+      Success := False;
+      Depth_Reached := 0;
+      Score := 0;
+
+      if Num_Threads = 1 then
+         declare
+            TT_Access : constant access TT_Type := new TT_Type;
+         begin
+            Init_TT (TT_Access.all);
+            Best_Move_Iterative
+              (TT_Access.all, Pos, Max_Depth, Budget_MS,
+               M, Success, Depth_Reached, Score);
+         end;
+         return;
+      end if;
+
+      Legal_Moves (Pos, Moves, Count);
+      if Count = 0 then
+         return;
+      end if;
+
+      -- Order root moves using a temporary TT for TT-move priority.
+      declare
+         Temp_TT : constant access TT_Type := new TT_Type;
+      begin
+         Init_TT (Temp_TT.all);
+         Key := Chess.Engine.Zobrist.Hash (Pos);
+         TT_Probe (Temp_TT.all, Key, E, Found_TT);
+         if Found_TT and then E.Has_Move then
+            Order_Moves_TT (Pos, Temp_TT.all, 0, E.Best_Move, Moves, Count);
+         else
+            Order_Moves (Pos, Temp_TT.all, 0, Moves, Count);
+         end if;
+      end;
+
+      declare
+         Num_Workers : constant Positive := Positive'Min (Num_Threads, Count);
+         Collector   : aliased Result_Collector (Num_Workers);
+         Workers     : array (0 .. Num_Workers - 1) of Worker_Access;
+         Pos_Copy    : aliased Position_Type := Pos;
+         Pos_Access  : constant Position_Access := Pos_Copy'Unchecked_Access;
+         Moves_Access : constant Move_Array_Access := Moves'Unchecked_Access;
+      begin
+         for W in Workers'Range loop
+            declare
+               My_Cap     : constant Natural :=
+                 (Count + Num_Workers - 1 - W) / Num_Workers;
+               My_Indices : constant Natural_Array_Access :=
+                 new Natural_Array (1 .. My_Cap);
+               My_Count   : Natural := 0;
+            begin
+               for I in 0 .. Count - 1 loop
+                  if I mod Num_Workers = W then
+                     My_Count := My_Count + 1;
+                     My_Indices.all (My_Count) := I;
+                  end if;
+               end loop;
+
+               Workers (W) := new Search_Worker
+                 (Collector => Collector'Unchecked_Access,
+                  Pos          => Pos_Access,
+                  All_Moves    => Moves_Access,
+                  Move_Indices => My_Indices,
+                  Num_Moves    => My_Count,
+                  Max_Depth    => Max_Depth,
+                  Budget_MS    => Budget_MS);
+            end;
+         end loop;
+
+         Collector.Wait_All;
+         Collector.Get_Best (M, Score, Depth_Reached, Success);
+      end;
+   end Best_Move_Parallel;
+
 end Chess.Engine.Search;

@@ -560,7 +560,8 @@ package body Chess.UCI is
 
    procedure Run_UCI is
       Pos          : Position_Type := Start_Position;
-      TT           : Chess.Engine.Search.TT_Type;
+      TT_Access    : constant access Chess.Engine.Search.TT_Type :=
+        new Chess.Engine.Search.TT_Type;
       Book         : Chess.Polyglot.Book_Data;
       Book_Enabled : Boolean := False;
       Line         : String (1 .. Max_Line_Len);
@@ -587,7 +588,7 @@ package body Chess.UCI is
 
    begin
       Initialize;
-      Chess.Engine.Search.Init_TT (TT);
+      Chess.Engine.Search.Init_TT (TT_Access.all);
       Book.Valid := False;
       Book.Count := 0;
       Load_Default_Book;
@@ -627,7 +628,7 @@ package body Chess.UCI is
                      Put_Line ("readyok");
                   elsif Cmd = "ucinewgame" then
                      Pos := Start_Position;
-                     Chess.Engine.Search.Init_TT (TT);
+                     Chess.Engine.Search.Init_TT (TT_Access.all);
                   elsif Cmd = "position" then
                      Handle_Position (Line (1 .. Len), I, Pos);
                   elsif Cmd = "setoption" then
@@ -699,7 +700,7 @@ package body Chess.UCI is
                         end if;
                      end;
                   elsif Cmd = "go" then
-                     Handle_Go (Line (1 .. Len), I, Pos, TT, Book, Book_Enabled);
+                     Handle_Go (Line (1 .. Len), I, Pos, TT_Access.all, Book, Book_Enabled);
                   elsif Cmd = "quit" then
                      Done := True;
                   else

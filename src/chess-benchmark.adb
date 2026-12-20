@@ -33,11 +33,14 @@ package body Chess.Benchmark is
       Opp         : in out Chess.UCI_Client.Client_Type;
       Opp_Active  : Boolean;
       Opp_Depth   : Natural;
-      Opp_Time_MS : Natural) return Game_Result_Type
+      Opp_Time_MS : Natural;
+      Threads     : Positive) return Game_Result_Type
    is
       Pos        : Position_Type := Start_Position;
-      TT         : Chess.Engine.Search.TT_Type;
-      Our_TT     : Chess.Engine.Search.TT_Type;
+      TT_Access  : constant access Chess.Engine.Search.TT_Type :=
+        new Chess.Engine.Search.TT_Type;
+      Our_TT_Access : constant access Chess.Engine.Search.TT_Type :=
+        new Chess.Engine.Search.TT_Type;
       M          : Move_Type;
       OK         : Boolean;
       D          : Natural;
@@ -46,8 +49,8 @@ package body Chess.Benchmark is
       Res        : Game_Result_Type;
       Side       : Color_Type;
    begin
-      Chess.Engine.Search.Init_TT (Our_TT);
-      Chess.Engine.Search.Init_TT (TT);
+      Chess.Engine.Search.Init_TT (Our_TT_Access.all);
+      Chess.Engine.Search.Init_TT (TT_Access.all);
 
       if Opp_Active then
          Chess.UCI_Client.New_Game (Opp);
@@ -72,8 +75,13 @@ package body Chess.Benchmark is
             end if;
 
             if not OK then
-               Chess.Engine.Search.Best_Move_Iterative
-                 (Our_TT, Pos, Depth, Time_MS, M, OK, D, S);
+               if Threads > 1 then
+                  Chess.Engine.Search.Best_Move_Parallel
+                    (Pos, Depth, Time_MS, Threads, M, OK, D, S);
+               else
+                  Chess.Engine.Search.Best_Move_Iterative
+                    (Our_TT_Access.all, Pos, Depth, Time_MS, M, OK, D, S);
+               end if;
             end if;
          elsif Opp_Active then
             -- UCI opponent's turn.
@@ -82,7 +90,7 @@ package body Chess.Benchmark is
          else
             -- Self-play: internal engine for both sides.
             Chess.Engine.Search.Best_Move_Iterative
-              (TT, Pos, Depth, Time_MS, M, OK, D, S);
+              (TT_Access.all, Pos, Depth, Time_MS, M, OK, D, S);
          end if;
 
          if not OK then
@@ -123,6 +131,7 @@ package body Chess.Benchmark is
       Opp_Elo     : Natural := 0;
       Opp_Depth   : Natural := 10;
       Opp_Time_MS : Natural := 1000;
+      Threads     : Positive := 1;
       Result      : out Benchmark_Result)
    is
       Book       : Chess.Polyglot.Book_Data;
@@ -167,7 +176,7 @@ package body Chess.Benchmark is
          Res := Play_Game
            (Our_Color, Depth, Time_MS,
             Book, Book_Valid, Book_Random,
-            Opp, Opp_Active, Opp_Depth, Opp_Time_MS);
+            Opp, Opp_Active, Opp_Depth, Opp_Time_MS, Threads);
 
          -- Tally from our engine's perspective.
          declare

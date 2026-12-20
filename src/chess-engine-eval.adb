@@ -29,27 +29,9 @@ is
    Rook_Open_File_Bonus       : constant Integer := 15;
    Rook_Semi_Open_File_Bonus  : constant Integer := 8;
 
-   -- Game phase for tapered evaluation: 0 = pure endgame (bare kings),
-   -- Max_Phase = starting position. Computed from non-pawn material:
-   -- knight/bishop = 1, rook = 2, queen = 4 (standard values).
-   Max_Phase : constant Natural := 24;
-
-   function Game_Phase (Pos : Position_Type) return Natural is
-      L : constant Bitboards_Type := Pos.Light;
-      D : constant Bitboards_Type := Pos.Dark;
-      P : Natural := 0;
-   begin
-      P := P + Popcount (L.Knights) + Popcount (D.Knights);
-      P := P + Popcount (L.Bishops) + Popcount (D.Bishops);
-      P := P + 2 * (Popcount (L.Rooks) + Popcount (D.Rooks));
-      P := P + 4 * (Popcount (L.Queens) + Popcount (D.Queens));
-      return Natural'Min (P, Max_Phase);
-   end Game_Phase;
-
-   -- Interpolate between a middlegame and endgame value by phase.
-   function Taper (MG, EG : Integer; Phase : Natural) return Integer is
-     ((MG * Integer (Phase) + EG * Integer (Max_Phase - Phase))
-      / Integer (Max_Phase));
+   -- Total non-pawn material (both sides) at or below which the position
+   -- counts as an endgame (king uses the endgame PST).
+   Endgame_Material_Limit : constant Integer := 2000;
 
    ---------------------------------------------------------------------------
    -- Piece-square tables (Simplified Evaluation Function, T. Michniewski).
@@ -161,13 +143,13 @@ is
       end case;
    end Pst_Index;
 
-   -- Look up the PST value for a piece on a square. The king
-   -- interpolates between the middlegame and endgame tables by phase.
+   -- Look up the PST value for a piece on a square. Uses the endgame
+   -- king table when Is_Endgame is True.
    function Pst_Value
-     (Phase : Natural;
-      Color : Color_Type;
-      Kind  : Kind_Type;
-      S     : Square_Type) return Integer
+     (Is_Endgame : Boolean;
+      Color      : Color_Type;
+      Kind       : Kind_Type;
+      S          : Square_Type) return Integer
    is
       Idx : constant Natural := Pst_Index (Color, S);
    begin
@@ -178,7 +160,7 @@ is
          when Rook   => return Pst_Rook (Idx);
          when Queen  => return Pst_Queen (Idx);
          when King   =>
-            return Taper (Pst_King_Mid (Idx), Pst_King_End (Idx), Phase);
+            return (if Is_Endgame then Pst_King_End (Idx) else Pst_King_Mid (Idx));
       end case;
    end Pst_Value;
 
@@ -229,9 +211,9 @@ is
 
    -- Sum of PST values over all pieces of one color.
    function Pst_Score
-     (Phase : Natural;
-      Color : Color_Type;
-      B     : Bitboards_Type) return Integer
+     (Is_Endgame : Boolean;
+      Color      : Color_Type;
+      B          : Bitboards_Type) return Integer
    is
       type Kind_Boards is record
          Kind : Kind_Type;
@@ -256,7 +238,7 @@ is
             Idx := Bitscan_Forward (BB);
             Total := Total
               + Pst_Value
-                  (Phase, Color, Pieces (P).Kind, Index_To_Square (Idx));
+                  (Is_Endgame, Color, Pieces (P).Kind, Index_To_Square (Idx));
             BB := Clear_Lowest_Bit (BB);
          end loop;
       end loop;
@@ -269,8 +251,7 @@ is
      (Own_Pawns   : Bitboard;
       Enemy_Pawns : Bitboard;
       Color       : Color_Type;
-      I           : Natural;
-      Phase       : Natural) return Integer
+      I           : Natural) return Integer
    is
       F         : constant Natural := I mod 8;
       R         : constant Natural := I / 8;
@@ -290,30 +271,19 @@ is
 
       -- Passed pawn: no enemy pawns on this or the adjacent files
       -- on any rank ahead of the pawn.
-      -- Passed pawn bonus tapers: half value in the middlegame,
-      -- full value in the endgame where passed pawns decide games.
-      declare
-         PP_Scale : constant Integer :=
-           Integer (Max_Phase + (Max_Phase - Phase));
-      begin
-         if Color = Light then
-            if (Enemy_Pawns
-                  and (File_Neighborhood (F) and not Ranks_Up_To_Mask (R))) = 0
-            then
-               Result := Result +
-                 Passed_Pawn_Bonus_Table (R) * PP_Scale
-                 / (2 * Integer (Max_Phase));
-            end if;
-         else
-            if (Enemy_Pawns
-                  and (File_Neighborhood (F) and not Ranks_From_Mask (R))) = 0
-            then
-               Result := Result +
-                 Passed_Pawn_Bonus_Table (7 - R) * PP_Scale
-                 / (2 * Integer (Max_Phase));
-            end if;
+      if Color = Light then
+         if (Enemy_Pawns
+               and (File_Neighborhood (F) and not Ranks_Up_To_Mask (R))) = 0
+         then
+            Result := Result + Passed_Pawn_Bonus_Table (R);
          end if;
-      end;
+      else
+         if (Enemy_Pawns
+               and (File_Neighborhood (F) and not Ranks_From_Mask (R))) = 0
+         then
+            Result := Result + Passed_Pawn_Bonus_Table (7 - R);
+         end if;
+      end if;
 
       -- A pawn is backward when no friendly pawn on an adjacent file is
       -- level with or behind it, at least one friendly pawn on an
@@ -427,10 +397,7 @@ is
    -- King safety score for one color: pawn shield bonus, penalty for
    -- open/semi-open files on and next to the king's file, and a bonus
    -- for a castled king.
-   function King_Safety_Score
-     (Pos   : Position_Type;
-      Color : Color_Type;
-      Phase : Natural) return Integer is
+   function King_Safety_Score (Pos : Position_Type; Color : Color_Type) return Integer is
       King_Sq : Square_Type;
       Found   : Boolean;
    begin
@@ -489,21 +456,15 @@ is
             end if;
          end if;
 
-         -- King safety matters in the middlegame and fades in the
-         -- endgame where king activity is what counts (handled by
-         -- the tapered king PST).
-         return (King_Shield_Pawn_Bonus * Popcount (Own_Pawns and Shield)
+         return King_Shield_Pawn_Bonus * Popcount (Own_Pawns and Shield)
            + File_Penalty
-           + Castled) * Integer (Phase) / Integer (Max_Phase);
+           + Castled;
       end;
    end King_Safety_Score;
 
    -- Pawn structure score for one color: penalties for doubled, isolated
    -- and backward pawns, plus a rank-increasing bonus for passed pawns.
-   function Pawn_Structure_Score
-     (Pos   : Position_Type;
-      Color : Color_Type;
-      Phase : Natural) return Integer is
+   function Pawn_Structure_Score (Pos : Position_Type; Color : Color_Type) return Integer is
       Own_Pawns   : constant Bitboard := Boards_For (Pos, Color).Pawns;
       Enemy_Pawns : constant Bitboard :=
         Boards_For (Pos, Flip_Color (Color)).Pawns;
@@ -524,7 +485,7 @@ is
       BB := Own_Pawns;
       while BB /= 0 loop
          Idx := Bitscan_Forward (BB);
-         Total := Total + Pawn_Terms (Own_Pawns, Enemy_Pawns, Color, Idx, Phase);
+         Total := Total + Pawn_Terms (Own_Pawns, Enemy_Pawns, Color, Idx);
          BB := Clear_Lowest_Bit (BB);
       end loop;
 
@@ -674,7 +635,9 @@ is
    -- approach heuristic for decisively won endgames.
    -- Positive means the side to move is ahead.
    function Evaluate (Pos : Position_Type) return Integer is
-      Phase : constant Natural := Game_Phase (Pos);
+      Is_Endgame : constant Boolean :=
+        Non_Pawn_Material (Pos.Light) + Non_Pawn_Material (Pos.Dark)
+        <= Endgame_Material_Limit;
 
       function Side_Score (Color : Color_Type) return Integer is
          B   : constant Bitboards_Type := Boards_For (Pos, Color);
@@ -686,10 +649,10 @@ is
            + Piece_Value (Queen)  * Popcount (B.Queens);
       begin
          return Mat
-           + Pst_Score (Phase, Color, B)
+           + Pst_Score (Is_Endgame, Color, B)
            + Mobility_Score (Pos, Color)
-           + King_Safety_Score (Pos, Color, Phase)
-           + Pawn_Structure_Score (Pos, Color, Phase)
+           + King_Safety_Score (Pos, Color)
+           + Pawn_Structure_Score (Pos, Color)
            + Bishop_Pair_Score (Pos, Color)
            + Rook_File_Score (Pos, Color);
       end Side_Score;

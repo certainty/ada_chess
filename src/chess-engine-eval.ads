@@ -17,10 +17,8 @@ is
 
    -- Individual score components (exposed for testing).
    function Mobility_Score (Pos : Position_Type; Color : Color_Type) return Integer;
-   function King_Safety_Score
-     (Pos : Position_Type; Color : Color_Type; Phase : Natural) return Integer;
-   function Pawn_Structure_Score
-     (Pos : Position_Type; Color : Color_Type; Phase : Natural) return Integer;
+   function King_Safety_Score (Pos : Position_Type; Color : Color_Type) return Integer;
+   function Pawn_Structure_Score (Pos : Position_Type; Color : Color_Type) return Integer;
    function Bishop_Pair_Score (Pos : Position_Type; Color : Color_Type) return Integer;
    function Rook_File_Score (Pos : Position_Type; Color : Color_Type) return Integer;
 

@@ -8,6 +8,7 @@ with Chess.Engine.Search;
 with Chess.Engine.Zobrist;
 with Chess.Polyglot;
 with Chess.UCI;
+with Chess.Benchmark;
 with Ui.Gui;
 with Ui.Config;
 with Interfaces;
@@ -265,6 +266,11 @@ begin
       Ada.Text_IO.Put_Line ("  --engine-vs-uci PATH  Internal engine (Light) vs UCI engine at PATH (Dark)");
       Ada.Text_IO.Put_Line ("  --uci           Run as UCI engine (for external GUIs)");
       Ada.Text_IO.Put_Line ("  --perft N       Count leaf nodes at depth N from startpos");
+      Ada.Text_IO.Put_Line ("  --benchmark N   Play N headless games (alternating colors)");
+      Ada.Text_IO.Put_Line ("  --bench-depth D Search depth for internal engine (default 5)");
+      Ada.Text_IO.Put_Line ("  --bench-time MS Time budget per move in ms (default 1000)");
+      Ada.Text_IO.Put_Line ("  --bench-opponent PATH  UCI engine opponent (default: self-play)");
+      Ada.Text_IO.Put_Line ("  --bench-elo N   Opponent Elo cap (default: full strength)");
       Ada.Text_IO.Put_Line ("  --help, -h      Show this help");
       Ada.Text_IO.New_Line;
       Ada.Text_IO.Put_Line ("Strength levels (--level N):");
@@ -380,6 +386,51 @@ begin
          Nodes := Perft (Pos, Depth);
          Ada.Text_IO.Put_Line ("perft(" & Natural'Image (Depth) & ") ="
                                & Unsigned_64'Image (Nodes));
+      end;
+   elsif Ada.Command_Line.Argument_Count >= 2
+     and then Ada.Command_Line.Argument (1) = "--benchmark"
+   then
+      declare
+         Games    : constant Positive :=
+           Positive'Value (Ada.Command_Line.Argument (2));
+         Depth_Str : constant String := Find_Arg ("--bench-depth");
+         Time_Str  : constant String := Find_Arg ("--bench-time");
+         Opp_Str   : constant String := Find_Arg ("--bench-opponent");
+         Elo_Str   : constant String := Find_Arg ("--bench-elo");
+         Book_Str  : constant String := Find_Arg ("--book");
+         Depth     : Positive := 5;
+         Time_MS   : Positive := 1000;
+         Elo       : Natural := 0;
+         Bench_Res : Chess.Benchmark.Benchmark_Result;
+      begin
+         if Depth_Str'Length > 0 then
+            Depth := Positive'Value (Depth_Str);
+         end if;
+         if Time_Str'Length > 0 then
+            Time_MS := Positive'Value (Time_Str);
+         end if;
+         if Elo_Str'Length > 0 then
+            Elo := Natural'Value (Elo_Str);
+         end if;
+
+         Chess.Benchmark.Run
+           (Games       => Games,
+            Depth       => Depth,
+            Time_MS     => Time_MS,
+            Book_Path   => Book_Str,
+            Book_Random => True,
+            Opp_Path    => Opp_Str,
+            Opp_Elo     => Elo,
+            Opp_Depth   => Depth,
+            Opp_Time_MS => Time_MS,
+            Result      => Bench_Res);
+
+         Chess.Benchmark.Print_Result
+           (Bench_Res, Games,
+            (if Opp_Str'Length > 0 then Opp_Str else "self-play"));
+      exception
+         when Constraint_Error =>
+            Ada.Text_IO.Put_Line ("Invalid benchmark arguments");
       end;
    else
       --  No arguments: launch the GUI (human vs human).
